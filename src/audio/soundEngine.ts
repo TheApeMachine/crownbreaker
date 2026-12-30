@@ -1239,6 +1239,68 @@ class SoundEngine {
 		osc.start(now);
 		osc.stop(now + 0.75);
 	}
+
+	public playStudioIntroSting() {
+		const ctx = this.getContext();
+		if (!ctx) return;
+		const now = ctx.currentTime;
+
+		// Deep mechanical sub-bass lock + resonant fifth swell
+		const sub = ctx.createOscillator();
+		const subGain = ctx.createGain();
+		sub.type = "sine";
+		sub.frequency.setValueAtTime(65.41, now); // C2
+		sub.frequency.exponentialRampToValueAtTime(49.0, now + 1.8);
+		subGain.gain.setValueAtTime(0.001, now);
+		subGain.gain.linearRampToValueAtTime(0.24, now + 0.35);
+		subGain.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
+		sub.connect(subGain);
+		subGain.connect(ctx.destination);
+		sub.start(now);
+		sub.stop(now + 2.45);
+
+		// Metallic precision lock-in chord (D3, A3, D4, F#4, A4)
+		const chord = [146.83, 220.0, 293.66, 369.99, 440.0];
+		chord.forEach((freq, idx) => {
+			const osc = ctx.createOscillator();
+			const filter = ctx.createBiquadFilter();
+			const gain = ctx.createGain();
+			osc.type = idx % 2 === 0 ? "triangle" : "sine";
+			const t0 = now + 0.42 + idx * 0.07;
+			osc.frequency.setValueAtTime(freq, t0);
+			filter.type = "lowpass";
+			filter.frequency.setValueAtTime(500, t0);
+			filter.frequency.exponentialRampToValueAtTime(2600, t0 + 0.5);
+			gain.gain.setValueAtTime(0.001, t0);
+			gain.gain.linearRampToValueAtTime(0.09 / (idx * 0.25 + 1), t0 + 0.08);
+			gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 1.9);
+			osc.connect(filter);
+			filter.connect(gain);
+			gain.connect(ctx.destination);
+			osc.start(t0);
+			osc.stop(t0 + 1.95);
+		});
+	}
+
+	public playCheatUnlock() {
+		const ctx = this.getContext();
+		if (!ctx) return;
+		const now = ctx.currentTime;
+		const notes = [523.25, 659.25, 783.99, 1046.5];
+		notes.forEach((freq, idx) => {
+			const osc = ctx.createOscillator();
+			const gain = ctx.createGain();
+			osc.type = "triangle";
+			const t0 = now + idx * 0.055;
+			osc.frequency.setValueAtTime(freq, t0);
+			gain.gain.setValueAtTime(0.11, t0);
+			gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+			osc.connect(gain);
+			gain.connect(ctx.destination);
+			osc.start(t0);
+			osc.stop(t0 + 0.24);
+		});
+	}
 }
 
 export const soundEngine = new SoundEngine();

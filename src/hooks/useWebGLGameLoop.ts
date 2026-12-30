@@ -14,6 +14,12 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import {
+	CITY_WORLD_BOUNDS,
+	findNearestTramCurveT,
+	interpolateLoopParameter,
+	resolveCityBuildingCollision,
+} from "../academic/cityLayout";
+import {
 	clearPendingUniInteract,
 	DAY_NAMES_LIST,
 	formatSimClock,
@@ -26,6 +32,8 @@ import {
 } from "../academic/colloquiumSimHelpers";
 import { manuscriptChalkLines } from "../academic/lemmaMathematics";
 import { soundEngine } from "../audio/soundEngine";
+import { isEditableTarget } from "../game/cheatCodes";
+import type { TutorialEventType } from "../game/tutorialEngine";
 import { ARCHETYPES } from "../data/archetypes";
 import {
 	chooseAIMove,
@@ -208,6 +216,10 @@ export type UseWebGLGameLoopParams = {
 	handleAttendScheduledMeetingInRoom: (...args: any[]) => void;
 	handleConcludePublicationAndRestorePieces: () => void;
 	handleBeginRealityShatter: () => void;
+	onTogglePause?: () => void;
+	onTutorialEvent?: (event: TutorialEventType) => void;
+	menuOrbitActiveRef?: MutableRefObject<boolean>;
+	introActiveRef?: MutableRefObject<boolean>;
 };
 
 export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
@@ -274,6 +286,10 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		handleSetDrawerTab,
 		handleAttendScheduledMeetingInRoom,
 		handleConcludePublicationAndRestorePieces,
+		onTogglePause,
+		onTutorialEvent,
+		menuOrbitActiveRef,
+		introActiveRef,
 	} = params;
 
 	// Initialize Three.js Scene, Calibrated Bloom, Studio & Cinematic Fight Lighting, Board, 4D Tesseract, Pieces, and Loop
@@ -286,13 +302,14 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 
 		const scene = new THREE.Scene();
 		scene.background = new THREE.Color(0x07090e);
-		scene.fog = new THREE.FogExp2(0x07090e, 0.022);
+		const sceneFog = new THREE.FogExp2(0x07090e, 0.022);
+		scene.fog = sceneFog;
 
 		const camera = new THREE.PerspectiveCamera(
 			45,
-			container.clientWidth / container.clientHeight,
+			container.clientWidth / Math.max(1, container.clientHeight),
 			0.08,
-			150,
+			520,
 		);
 		camera.position.set(0, 11.5, 11.5);
 		scene.add(camera);
@@ -305,19 +322,37 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		fpMountGroup.add(fpLight);
 		simRef.current.fpMountGroup = fpMountGroup;
 
+		const probeSoftwareGl = (): boolean => {
+			if (isHeadless) return true;
+			try {
+				const c = document.createElement("canvas");
+				const gl = c.getContext("webgl2") || c.getContext("webgl");
+				if (!gl) return true;
+				const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+				const str = dbg
+					? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
+					: String(gl.getParameter(gl.RENDERER) || "");
+				return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(str);
+			} catch {
+				return false;
+			}
+		};
+		const isSoftwareGl = probeSoftwareGl();
+
 		const renderer = new THREE.WebGLRenderer({
-			antialias: true,
+			antialias: !isSoftwareGl,
 			powerPreference: "high-performance",
 		});
+
 		renderer.outputColorSpace = THREE.SRGBColorSpace;
 		renderer.toneMapping = THREE.ACESFilmicToneMapping;
 		// Calibrated toneMappingExposure so marble tiles and white armor never blow out!
 		renderer.toneMappingExposure = 0.88;
 		renderer.setPixelRatio(
-			isHeadless ? 1 : Math.min(window.devicePixelRatio, 2),
+			isSoftwareGl ? 0.75 : Math.min(window.devicePixelRatio, 2),
 		);
 		renderer.setSize(container.clientWidth, container.clientHeight);
-		renderer.shadowMap.enabled = !isHeadless;
+		renderer.shadowMap.enabled = !isSoftwareGl;
 		renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 		container.innerHTML = "";
@@ -327,7 +362,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		let composer: EffectComposer | null = null;
 		let bloomPass: UnrealBloomPass | null = null;
 		let battleWornPass: ShaderPass | null = null;
-		if (!isHeadless) {
+		if (!isSoftwareGl) {
 			composer = new EffectComposer(renderer);
 			composer.addPass(new RenderPass(scene, camera));
 			bloomPass = new UnrealBloomPass(
@@ -351,12 +386,14 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		};
 		renderer.domElement.addEventListener("webglcontextlost", onContextLost);
 
-		const pmremGenerator = new THREE.PMREMGenerator(renderer);
-		scene.environment = pmremGenerator.fromScene(
-			new RoomEnvironment(),
-			0.04,
-		).texture;
-		pmremGenerator.dispose();
+		if (!isSoftwareGl) {
+			const pmremGenerator = new THREE.PMREMGenerator(renderer);
+			scene.environment = pmremGenerator.fromScene(
+				new RoomEnvironment(),
+				0.04,
+			).texture;
+			pmremGenerator.dispose();
+		}
 
 		// 3-Point Board Studio Lighting Rig (calibrated intensities)
 		const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e1b4b, 0.48);
@@ -364,7 +401,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 
 		const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.65);
 		keyLight.position.set(9, 16, 10);
-		keyLight.castShadow = !isHeadless;
+		keyLight.castShadow = !isSoftwareGl;
 		keyLight.shadow.mapSize.width = 2048;
 		keyLight.shadow.mapSize.height = 2048;
 		keyLight.shadow.camera.near = 2;
@@ -388,7 +425,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 
 		// OrbitControls for Chess View (allowing close-up piece inspection, panning, and upward tilt to inspect the Colossal Multiversal Pocket Watch!)
 		const controls = new OrbitControls(camera, renderer.domElement);
-		controls.enableDamping = true;
+		controls.enableDamping = !isSoftwareGl;
 		controls.dampingFactor = 0.06;
 		controls.enablePan = true;
 		controls.screenSpacePanning = true;
@@ -708,12 +745,21 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 				if (floorHits.length > 0) {
 					const pt = floorHits[0].point;
 					clearPendingUniInteract(sim.uniPlayer);
-					sim.uniPlayer.targetX = THREE.MathUtils.clamp(pt.x, -92, 92);
-					sim.uniPlayer.targetZ = THREE.MathUtils.clamp(pt.z, -36, 86);
+					sim.uniPlayer.targetX = THREE.MathUtils.clamp(
+						pt.x,
+						CITY_WORLD_BOUNDS.minX,
+						CITY_WORLD_BOUNDS.maxX,
+					);
+					sim.uniPlayer.targetZ = THREE.MathUtils.clamp(
+						pt.z,
+						CITY_WORLD_BOUNDS.minZ,
+						CITY_WORLD_BOUNDS.maxZ,
+					);
 				}
 				return;
 			}
 
+			if (menuOrbitActiveRef?.current) return;
 			if (sim.phase !== "CHESS_VIEW") return;
 			if (dragDist > 8) return;
 
@@ -777,6 +823,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 					clickedPiece.w,
 				);
 				syncBoardHighlights();
+				onTutorialEvent?.("PIECE_SELECTED");
 			} else {
 				sim.selectedPieceId = null;
 				sim.validMoves = [];
@@ -841,6 +888,8 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		renderer.domElement.addEventListener("dblclick", onDoubleClick);
 
 		const onKeyDown = (e: KeyboardEvent) => {
+			if (isEditableTarget(e.target)) return;
+			if (menuOrbitActiveRef?.current) return;
 			if (!soundEngine.muted) {
 				soundEngine.startMusic();
 			}
@@ -850,6 +899,9 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 					sim.academicColloquium.activeDrawerTab !== "NONE"
 				) {
 					handleSetDrawerTab("NONE");
+					return;
+				} else if (e.key === "Escape") {
+					onTogglePause?.();
 					return;
 				} else if (e.key === "1") {
 					handleSetDrawerTab(
@@ -927,8 +979,8 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 						: "first_person";
 				sim.combatCameraMode = next;
 				setCombatCameraMode(next);
-			} else if (e.key === "p" || e.key === "P") {
-				handleToggleAutoPlayDemo();
+			} else if (e.key === "Escape" || e.key === "p" || e.key === "P") {
+				onTogglePause?.();
 				return;
 			} else if (
 				(e.key === "c" || e.key === "C") &&
@@ -980,10 +1032,13 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 
 			if (e.code === "KeyJ" || e.code === "KeyZ") {
 				triggerFighterAttack(human, "L", addCallout);
+				onTutorialEvent?.("COMBAT_ATTACK");
 			} else if (e.code === "KeyK" || e.code === "KeyX") {
 				triggerFighterAttack(human, "H", addCallout);
+				onTutorialEvent?.("COMBAT_ATTACK");
 			} else if (e.code === "KeyU" || e.code === "KeyC" || e.code === "Enter") {
 				triggerFighterAttack(human, "S", addCallout);
+				onTutorialEvent?.("COMBAT_SPECIAL");
 			} else if (e.code === "KeyQ") {
 				triggerFighter4DPhaseShift(human, addCallout);
 			} else if (e.code === "KeyE") {
@@ -1016,6 +1071,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 				}
 				human.action = "block";
 				human.vx = 0;
+				onTutorialEvent?.("COMBAT_DEFEND");
 			} else if (
 				e.code === "ShiftLeft" ||
 				e.code === "ShiftRight" ||
@@ -1128,11 +1184,39 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		let battleSmokeTimer = 0;
 		let prevCombatCamMode = sim.combatCameraMode;
 
+		let disposed = false;
+		const afterDraw = (fn: () => void) => {
+			if (isSoftwareGl) {
+				setTimeout(() => {
+					if (!disposed) animFrameId = requestAnimationFrame(fn);
+				}, 160);
+			} else {
+				animFrameId = requestAnimationFrame(fn);
+			}
+		};
+
 		const animate = () => {
-			animFrameId = requestAnimationFrame(animate);
+			if (disposed) return;
+			if (introActiveRef?.current) {
+				clock.getDelta();
+				setTimeout(() => {
+					if (!disposed) animFrameId = requestAnimationFrame(animate);
+				}, 100);
+				return;
+			}
 			const rawDelta = Math.min(clock.getDelta(), 0.05);
 			const elapsed = clock.getElapsedTime();
 			const nowMs = performance.now();
+
+			// Tune atmospheric fog density for the expansive open-world city vs the chessboard sanctuary
+			const targetFogDensity =
+				sim.phase === "ACADEMIC_SIMULATOR" ? 0.0036 : 0.022;
+			sceneFog.density = THREE.MathUtils.damp(
+				sceneFog.density,
+				targetFogDensity,
+				4,
+				rawDelta,
+			);
 
 			// Rotate & project the 4D Tesseract (8-cell Hypercube) in the sky!
 			update4DTesseractProjection(
@@ -1187,25 +1271,25 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 
 				keyLight.intensity = THREE.MathUtils.damp(
 					keyLight.intensity,
-					0.25,
+					0.58,
 					8,
 					rawDelta,
 				);
 				hemiLight.intensity = THREE.MathUtils.damp(
 					hemiLight.intensity,
-					0.32,
+					0.62,
 					8,
 					rawDelta,
 				);
 				rimLight.intensity = THREE.MathUtils.damp(
 					rimLight.intensity,
-					0.38,
+					0.45,
 					8,
 					rawDelta,
 				);
 				warmFill.intensity = THREE.MathUtils.damp(
 					warmFill.intensity,
-					0.16,
+					0.24,
 					8,
 					rawDelta,
 				);
@@ -1222,7 +1306,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 					);
 					syncAppointmentsWithClock(col, false);
 
-					// Embodied tram ride — lerp across the city; clock accrues during the trip.
+					// Embodied tram ride — glide smoothly along the GAMTA track spline around the open-world city!
 					if (sim.uniTransit?.isRiding && sim.uniTransit.destinationStationId) {
 						const st = TRAM_STATIONS.find(
 							(s) => s.id === sim.uniTransit.destinationStationId,
@@ -1236,17 +1320,23 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 								st.x + Math.sin(st.platformAngle + Math.PI / 2) * 2.8;
 							const destZ =
 								st.z + Math.cos(st.platformAngle + Math.PI / 2) * 2.8;
-							up.worldX = THREE.MathUtils.lerp(
+
+							const tStart = findNearestTramCurveT(
 								sim.uniTransit.startX,
-								destX,
-								t,
-							);
-							up.worldZ = THREE.MathUtils.lerp(
 								sim.uniTransit.startZ,
-								destZ,
-								t,
 							);
-							up.yaw = Math.atan2(destX - sim.uniTransit.startX, destZ - sim.uniTransit.startZ);
+							const tEnd = findNearestTramCurveT(st.x, st.z);
+							const curveT = interpolateLoopParameter(tStart, tEnd, t);
+							const trackPt = universityOfficeRig.tramTrackCurve.getPointAt(curveT);
+							const trackTan = universityOfficeRig.tramTrackCurve.getTangentAt(curveT);
+
+							up.worldX = trackPt.x;
+							up.worldZ = trackPt.z;
+							up.yaw = Math.atan2(trackTan.x, trackTan.z);
+							// Sync visible tram car to carry Dr. Pawn along the rails!
+							universityOfficeRig.tramProgress = curveT;
+							universityOfficeRig.tramDwellTimer = 0;
+
 							up.targetX = null;
 							up.targetZ = null;
 							col.isRidingTram = true;
@@ -1282,7 +1372,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 										up.targetZ = UNIVERSITY_ROOM_CENTERS.PAWN_HOUSE.z;
 									}
 								} else {
-									col.currentRoom = "CAMPUS_QUAD";
+									col.currentRoom = "CITY_STREETS";
 								}
 								col.colloquiumLog = [
 									`🚈 [${formatSimClock(col.timeOfDayMinutes)}] Arrived ${st.name}. Walk the last block on foot.`,
@@ -1399,21 +1489,22 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 								sim.uniCar.yaw += steer * turnFactor * rawDelta;
 							}
 
-							sim.uniCar.worldX +=
+							const nextCarX =
+								sim.uniCar.worldX +
 								Math.sin(sim.uniCar.yaw) * sim.uniCar.speed * rawDelta;
-							sim.uniCar.worldZ +=
+							const nextCarZ =
+								sim.uniCar.worldZ +
 								Math.cos(sim.uniCar.yaw) * sim.uniCar.speed * rawDelta;
-
-							sim.uniCar.worldX = THREE.MathUtils.clamp(
-								sim.uniCar.worldX,
-								-92,
-								92,
+							const resolvedCar = resolveCityBuildingCollision(
+								nextCarX,
+								nextCarZ,
+								2.1,
 							);
-							sim.uniCar.worldZ = THREE.MathUtils.clamp(
-								sim.uniCar.worldZ,
-								-36,
-								86,
-							);
+							sim.uniCar.worldX = resolvedCar.x;
+							sim.uniCar.worldZ = resolvedCar.z;
+							if (resolvedCar.collided) {
+								sim.uniCar.speed *= 0.35;
+							}
 
 							up.worldX = sim.uniCar.worldX;
 							up.worldZ = sim.uniCar.worldZ;
@@ -1490,17 +1581,14 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 								playerIsMoving = true;
 								moveX /= len;
 								moveZ /= len;
-								const walkSpeed = 5.4;
-								up.worldX = THREE.MathUtils.clamp(
+								const walkSpeed = 6.2;
+								const resolvedWalk = resolveCityBuildingCollision(
 									up.worldX + moveX * walkSpeed * rawDelta,
-									-92,
-									92,
-								);
-								up.worldZ = THREE.MathUtils.clamp(
 									up.worldZ + moveZ * walkSpeed * rawDelta,
-									-36,
-									86,
+									0.85,
 								);
+								up.worldX = resolvedWalk.x;
+								up.worldZ = resolvedWalk.z;
 								up.yaw = Math.atan2(moveX, moveZ);
 
 								const detectedRoom = getRoomAtWorldPos(up.worldX, up.worldZ);
@@ -4848,27 +4936,37 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 			}
 
 			// Update & Render Live Perspective-Correct Portals (WebGLRenderTarget RTT) for both Board Gateways and Subterranean Realm Portals!
+			// On software WebGL (SwiftShader), skip off-screen RTT portal passes outside active realm phases.
 			if (sim.realmsRig && sim.phase !== "ACADEMIC_SIMULATOR") {
-				const exploringPiece = sim.realm.travelerPieceId
-					? (sim.pieces.find((p) => p.id === sim.realm.travelerPieceId) ?? null)
-					: null;
+				const inRealmPhase =
+					sim.phase === "REALM_DESCENT" ||
+					sim.phase === "REALM_EXPLORATION" ||
+					sim.phase === "REALM_ASCENT";
+				if (isSoftwareGl && !inRealmPhase) {
+					sim.realmsRig.rootGroup.visible = false;
+				} else {
+					sim.realmsRig.rootGroup.visible = true;
+					const exploringPiece = sim.realm.travelerPieceId
+						? (sim.pieces.find((p) => p.id === sim.realm.travelerPieceId) ?? null)
+						: null;
 
-				updateSubterraneanRealmsAndPortals(
-					renderer,
-					scene,
-					camera,
-					sim.realmsRig,
-					elapsed,
-					rawDelta,
-					sim.phase,
-					sim.realm.currentRealmId,
-					exploringPiece,
-					sim.pieces,
-					sim.realm.isParityInverted,
-					sim.realm.crucibleAnvilClaimed,
-					sim.realm.echoes,
-					sim.realm.sentinels,
-				);
+					updateSubterraneanRealmsAndPortals(
+						renderer,
+						scene,
+						camera,
+						sim.realmsRig,
+						elapsed,
+						rawDelta,
+						sim.phase,
+						sim.realm.currentRealmId,
+						exploringPiece,
+						sim.pieces,
+						sim.realm.isParityInverted,
+						sim.realm.crucibleAnvilClaimed,
+						sim.realm.echoes,
+						sim.realm.sentinels,
+					);
+				}
 			}
 
 			if (bloomPass) {
@@ -4877,16 +4975,30 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 				bloomPass.threshold = isUni ? 0.94 : 0.88;
 			}
 
+			// Graceful live 3D camera flyover when the Main Menu is active
+			if (menuOrbitActiveRef?.current && sim.phase === "CHESS_VIEW") {
+				const angle = elapsed * 0.14;
+				camera.position.set(
+					Math.sin(angle) * 12.6 + 2.4,
+					9.4 + Math.sin(elapsed * 0.22) * 0.9,
+					Math.cos(angle) * 12.6,
+				);
+				camera.lookAt(-1.6, 1.3, 0);
+			}
+
 			if (composer) {
 				composer.render();
 			} else {
 				renderer.render(scene, camera);
 			}
+
+			afterDraw(animate);
 		};
 
 		animFrameId = requestAnimationFrame(animate);
 
 		return () => {
+			disposed = true;
 			cancelAnimationFrame(animFrameId);
 			renderer.domElement.removeEventListener(
 				"webglcontextlost",

@@ -44,6 +44,7 @@ interface MultiverseModalProps {
 	onTriggerConvergence: (targetTimelineId?: string) => void;
 	onTriggerGuidedAssassinationDemo: () => void;
 	onRewindLastAssassination?: () => void;
+	cheatUnlocked?: boolean;
 }
 
 export const MultiverseModal: React.FC<MultiverseModalProps> = ({
@@ -58,6 +59,7 @@ export const MultiverseModal: React.FC<MultiverseModalProps> = ({
 	onTriggerConvergence,
 	onTriggerGuidedAssassinationDemo,
 	onRewindLastAssassination,
+	cheatUnlocked = false,
 }) => {
 	const [activeTab, setActiveTab] = useState<
 		"tree" | "lineage" | "causality" | "verify"
@@ -158,7 +160,7 @@ export const MultiverseModal: React.FC<MultiverseModalProps> = ({
 	];
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 select-none">
+		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-4 select-none">
 			<div className="bg-[#080B12] border border-fuchsia-500/40 rounded-2xl w-full max-w-6xl max-h-[90vh] flex flex-col shadow-[0_0_60px_rgba(192,132,252,0.22)] overflow-hidden">
 				{/* Top Header */}
 				<div className="px-6 py-4 bg-linear-to-r from-[#0F0B1D] via-[#0B0E17] to-[#0F0B1D] border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
@@ -193,15 +195,17 @@ export const MultiverseModal: React.FC<MultiverseModalProps> = ({
 					</div>
 
 					<div className="flex items-center gap-2.5">
-						<button
-							type="button"
-							onClick={onTriggerGuidedAssassinationDemo}
-							className="px-3.5 py-2 rounded-xl bg-linear-to-r from-fuchsia-500 to-amber-400 hover:from-fuchsia-400 hover:to-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-[0_0_20px_rgba(217,70,239,0.4)] transition-all cursor-pointer"
-							title="Enter Timeline Ω-1 where the Obsidian Queen is exposed, assassinate her in combat, and converge her death back into Prime Reality!"
-						>
-							<Zap className="w-3.5 h-3.5" />
-							<span>Guided Causal Assassination (Ω-1 → Prime)</span>
-						</button>
+						{cheatUnlocked && (
+							<button
+								type="button"
+								onClick={onTriggerGuidedAssassinationDemo}
+								className="px-3.5 py-2 rounded-xl bg-linear-to-r from-fuchsia-500 to-amber-400 hover:from-fuchsia-400 hover:to-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-[0_0_20px_rgba(217,70,239,0.4)] transition-all cursor-pointer"
+								title="Enter Timeline Ω-1 where the Obsidian Queen is exposed, assassinate her in combat, and converge her death back into Prime Reality!"
+							>
+								<Zap className="w-3.5 h-3.5" />
+								<span>Guided Causal Assassination (Ω-1 → Prime)</span>
+							</button>
+						)}
 
 						<button
 							type="button"
@@ -272,18 +276,20 @@ export const MultiverseModal: React.FC<MultiverseModalProps> = ({
 							<History className="w-3.5 h-3.5" />
 							<span>3. Causal Death Ledger ({allDeaths.length})</span>
 						</button>
-						<button
-							type="button"
-							onClick={() => setActiveTab("verify")}
-							className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-								activeTab === "verify"
-									? "bg-emerald-950/90 text-emerald-200 border border-emerald-400/60"
-									: "text-slate-400 hover:text-slate-200"
-							}`}
-						>
-							<CheckCircle2 className="w-3.5 h-3.5" />
-							<span>4. Automated Verification Suite (8/8)</span>
-						</button>
+						{cheatUnlocked && (
+							<button
+								type="button"
+								onClick={() => setActiveTab("verify")}
+								className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+									activeTab === "verify"
+										? "bg-emerald-950/90 text-emerald-200 border border-emerald-400/60"
+										: "text-slate-400 hover:text-slate-200"
+								}`}
+							>
+								<CheckCircle2 className="w-3.5 h-3.5" />
+								<span>4. Automated Verification Suite (8/8)</span>
+							</button>
+						)}
 					</div>
 
 					<div className="text-[11px] font-mono text-slate-400">
@@ -802,12 +808,10 @@ export const MultiverseModal: React.FC<MultiverseModalProps> = ({
 
 								{allDeaths.length === 0 ? (
 									<div className="p-6 rounded-xl bg-[#0D121D] border border-slate-800 text-xs font-mono text-slate-400">
-										No cross-timeline Causal Assassinations recorded yet. Click{" "}
-										<span className="text-amber-300 font-bold">
-											Guided Causal Assassination (Ω-1 → Prime)
-										</span>{" "}
-										above or capture any enemy piece in an alternate timeline to
-										record an authoritative lineage death!
+										No cross-timeline Causal Assassinations recorded yet. Enter
+										a parallel branch and defeat an enemy warrior in combat to
+										record an authoritative lineage death, then trigger Reality
+										Convergence!
 									</div>
 								) : (
 									allDeaths.map((d) => (

@@ -1,4 +1,14 @@
 import * as THREE from "three";
+import {
+	CITY_BUILDINGS,
+	CITY_ROADS,
+	CITY_TRAFFIC_LANES,
+	CITY_TRAM_STATIONS,
+	CITY_WORLD_BOUNDS,
+	DRY_CLEANER_POS,
+	PAWN_HOUSE_POS,
+	TRAM_ROUTE_WAYPOINTS,
+} from "../academic/cityLayout";
 import type {
 	AcademicShirtState,
 	DryCleaningTicket,
@@ -98,9 +108,12 @@ export interface UniversityOfficeRig {
 	trafficCars: {
 		group: THREE.Group;
 		wheels: THREE.Group[];
-		laneZ: number;
+		axis: "X" | "Z";
+		fixedCoord: number;
+		pos: number;
+		minCoord: number;
+		maxCoord: number;
 		speed: number;
-		x: number;
 	}[];
 
 	// Procedural Retrocausal Tram / Metro Transit Network
@@ -183,24 +196,24 @@ export const UNIVERSITY_ROOM_CENTERS: Record<
 	},
 	CITY_STREETS: {
 		x: 0.0,
-		z: 26.0,
+		z: 34.0,
 		label: "Greater Andromeda City Avenues",
 		subtitle:
-			"Drive East to Downtown Perseus Cleaners (x:+68, z:+72) or West to Home (x:-68, z:+72)",
+			"Drive or take GAMTA Tram: Southeast to Downtown Perseus, Southwest to Kepler Suburbs, or North to Observatory Ridge",
 	},
 	DRY_CLEANER: {
-		x: 68.0,
-		z: 71.5,
+		x: DRY_CLEANER_POS.x,
+		z: DRY_CLEANER_POS.z - 2.0,
 		label: "Perseus Dry Cleaners & Haberdashery (Downtown)",
 		subtitle:
-			"412 Commerce St. · Open 08:30–17:30 · Express Stain Removal ($28.50) or New Shirt ($68)",
+			"412 Perseus Blvd. · Open 08:30–17:30 · Express Stain Removal ($28.50) or New Shirt ($68)",
 	},
 	PAWN_HOUSE: {
-		x: -68.0,
-		z: 71.5,
+		x: PAWN_HOUSE_POS.x,
+		z: PAWN_HOUSE_POS.z - 2.0,
 		label: "742 Retrocausal Terrace · Dr. Pawn’s Home",
 		subtitle:
-			"Mortgaged Suburban Residence · Wardrobe Closet (Spare Clean Shirt) & Bedroom",
+			"Kepler Suburbs · Mortgaged Residence · Wardrobe Closet (Spare Clean Shirt) & Bedroom",
 	},
 };
 
@@ -214,48 +227,15 @@ export interface TramStationInfo {
 	description: string;
 }
 
-export const TRAM_STATIONS: TramStationInfo[] = [
-	{
-		id: "PEANO_QUAD",
-		name: "Peano Quad Station",
-		shortLabel: "Peano Quad (Campus)",
-		x: 0.0,
-		z: 13.5,
-		platformAngle: 0,
-		description:
-			"Central Campus · Direct Access to Peano Hall, Office 4B & Cafeteria",
-	},
-	{
-		id: "DOWNTOWN_PERSEUS",
-		name: "Perseus Downtown Transit Center",
-		shortLabel: "Downtown Cleaners",
-		x: 58.0,
-		z: 66.0,
-		platformAngle: Math.PI * 0.25,
-		description:
-			"Commercial District · Downtown Perseus Dry Cleaners & Haberdashery",
-	},
-	{
-		id: "KEPLER_SUBURBS",
-		name: "Kepler Suburbs Station",
-		shortLabel: "Kepler Suburbs (Home)",
-		x: -58.0,
-		z: 66.0,
-		platformAngle: -Math.PI * 0.25,
-		description:
-			"Residential Sector · 742 Retrocausal Terrace (Dr. Pawn’s House)",
-	},
-	{
-		id: "OBSERVATORY_TERMINUS",
-		name: "North Observatory Station",
-		shortLabel: "North Observatory",
-		x: 0.0,
-		z: -32.0,
-		platformAngle: Math.PI,
-		description:
-			"North Campus Terminus · Chiral Quantum Interferometer & Radio Dishes",
-	},
-];
+export const TRAM_STATIONS: TramStationInfo[] = CITY_TRAM_STATIONS.map((s) => ({
+	id: s.id,
+	name: s.name,
+	shortLabel: s.shortLabel,
+	x: s.x,
+	z: s.z,
+	platformAngle: s.facingYaw,
+	description: s.description,
+}));
 
 export function getRoomAtWorldPos(x: number, z: number): UniversityRoomId {
 	// 1. Inside Peano Hall (University Building)
@@ -268,15 +248,21 @@ export function getRoomAtWorldPos(x: number, z: number): UniversityRoomId {
 		return "FACULTY_CORRIDOR";
 	}
 	// 2. Campus Quad & Faculty Parking Lot outside Peano Hall
-	if (x >= -28.0 && x <= 28.0 && z > 3.6 && z <= 21.0) {
+	if (x >= -34.0 && x <= 34.0 && z > 3.6 && z <= 22.0) {
 		return "CAMPUS_QUAD";
 	}
 	// 3. Downtown Perseus Dry Cleaners & Haberdashery District
-	if (x >= 56.0 && x <= 80.0 && z >= 60.0 && z <= 82.0) {
+	if (
+		Math.abs(x - DRY_CLEANER_POS.x) <= 18.0 &&
+		Math.abs(z - DRY_CLEANER_POS.z) <= 16.0
+	) {
 		return "DRY_CLEANER";
 	}
 	// 4. Dr. Pawn's Mortgaged Suburban Home (742 Retrocausal Terrace)
-	if (x >= -80.0 && x <= -56.0 && z >= 60.0 && z <= 82.0) {
+	if (
+		Math.abs(x - PAWN_HOUSE_POS.x) <= 18.0 &&
+		Math.abs(z - PAWN_HOUSE_POS.z) <= 16.0
+	) {
 		return "PAWN_HOUSE";
 	}
 	// 5. Open-World City Avenues & Neighborhoods
@@ -2975,21 +2961,72 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	const checkerTileTex = getSharedCheckerTileTexture();
 
 	// ============================================================================
-	// 1. GRAND OPEN-WORLD TOWN GROUND (240m × 240m) & PEANO HALL FLOORPLAN
+	// 1. GRAND OPEN-WORLD CITY OF GREATER ANDROMEDA (580m × 580m) & PEANO HALL
 	// ============================================================================
+	const townGroundCanvas = document.createElement("canvas");
+	townGroundCanvas.width = 256;
+	townGroundCanvas.height = 256;
+	const tgCtx = townGroundCanvas.getContext("2d");
+	if (tgCtx) {
+		tgCtx.fillStyle = "#10281e";
+		tgCtx.fillRect(0, 0, 256, 256);
+		for (let i = 0; i < 650; i++) {
+			const gx = Math.random() * 256;
+			const gy = Math.random() * 256;
+			tgCtx.fillStyle =
+				i % 3 === 0 ? "rgba(30,68,48,0.45)" : "rgba(10,30,22,0.45)";
+			tgCtx.fillRect(gx, gy, 3 + Math.random() * 5, 3 + Math.random() * 5);
+		}
+	}
+	const townGrassTex = new THREE.CanvasTexture(townGroundCanvas);
+	townGrassTex.wrapS = THREE.RepeatWrapping;
+	townGrassTex.wrapT = THREE.RepeatWrapping;
+	townGrassTex.repeat.set(36, 36);
+	townGrassTex.colorSpace = THREE.SRGBColorSpace;
+
 	const townGrassMat = new THREE.MeshStandardMaterial({
-		color: 0x0f291e,
+		map: townGrassTex,
 		roughness: 0.94,
 		metalness: 0.02,
 	});
 	const walkableFloorMesh = new THREE.Mesh(
-		new THREE.PlaneGeometry(240, 240),
+		new THREE.PlaneGeometry(
+			CITY_WORLD_BOUNDS.groundSize,
+			CITY_WORLD_BOUNDS.groundSize,
+		),
 		townGrassMat,
 	);
 	walkableFloorMesh.rotation.x = -Math.PI / 2;
-	walkableFloorMesh.position.set(0, -0.02, 42);
+	walkableFloorMesh.position.set(0, -0.02, 35);
 	walkableFloorMesh.receiveShadow = true;
 	rootGroup.add(walkableFloorMesh);
+
+	// Distant rolling horizon hills framing Greater Andromeda so there is no flat void edge
+	const ridgeMat = new THREE.MeshStandardMaterial({
+		color: 0x0b1f1a,
+		roughness: 0.96,
+	});
+	const ridgeSpecs: [number, number, number, number][] = [
+		[-180, -175, 95, 28],
+		[-45, -185, 110, 36],
+		[95, -180, 100, 30],
+		[225, -90, 90, 26],
+		[245, 70, 95, 24],
+		[220, 220, 95, 22],
+		[-235, -70, 95, 28],
+		[-245, 95, 95, 24],
+		[-215, 225, 95, 22],
+		[0, 248, 130, 24],
+	];
+	for (const [rx, rz, rr, rh] of ridgeSpecs) {
+		const hill = new THREE.Mesh(
+			new THREE.ConeGeometry(rr, rh, 9),
+			ridgeMat,
+		);
+		hill.position.set(rx, rh * 0.42 - 1.5, rz);
+		hill.scale.set(1.3, 1, 0.9);
+		rootGroup.add(hill);
+	}
 
 	const floorMat = new THREE.MeshStandardMaterial({
 		map: parquetTex,
@@ -3059,7 +3096,7 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	cafeteriaTile.receiveShadow = true;
 	rootGroup.add(cafeteriaTile);
 
-	// Relocated Downtown Perseus Dry Cleaners Floor (at X = 71.2, Z = 72.8)
+	// Relocated Downtown Perseus Dry Cleaners Floor
 	const cleanerTile = new THREE.Mesh(
 		new THREE.BoxGeometry(11.6, 0.026, 8.2),
 		new THREE.MeshStandardMaterial({
@@ -3068,7 +3105,7 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 			metalness: 0.12,
 		}),
 	);
-	cleanerTile.position.set(71.2, 0.013, 72.8);
+	cleanerTile.position.set(DRY_CLEANER_POS.x, 0.013, DRY_CLEANER_POS.z);
 	cleanerTile.receiveShadow = true;
 	rootGroup.add(cleanerTile);
 
@@ -3255,7 +3292,7 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	rookParkedCar.group.position.set(-10.0, 0, 14.2);
 	rootGroup.add(rookParkedCar.group);
 
-	// City Road Network: University Ave (Z=22), Central Causeway (X=0, Z=22..72), Perseus Blvd (Z=60)
+	// Expanded Open-World Multi-Avenue Road Grid across all 5 districts
 	const addRoadSegment = (
 		cx: number,
 		cz: number,
@@ -3272,49 +3309,101 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		rootGroup.add(road);
 
 		if (isEastWest) {
-			[-lengthZ * 0.5 - 1.1, lengthZ * 0.5 + 1.1].forEach((sz) => {
+			[-lengthZ * 0.5 - 1.2, lengthZ * 0.5 + 1.2].forEach((sz) => {
 				const sw = new THREE.Mesh(
-					new THREE.BoxGeometry(widthX, 0.07, 2.2),
+					new THREE.BoxGeometry(widthX, 0.06, 2.2),
 					sidewalkMat,
 				);
-				sw.position.set(cx, 0.025, cz + sz);
+				sw.position.set(cx, 0.02, cz + sz);
 				sw.receiveShadow = true;
 				rootGroup.add(sw);
 			});
-			for (let x = cx - widthX * 0.46; x <= cx + widthX * 0.46; x += 6.0) {
-				const dash = new THREE.Mesh(
-					new THREE.BoxGeometry(2.8, 0.03, 0.18),
-					yellowLineMat,
+			const dashCount = Math.floor((widthX * 0.92) / 9.0);
+			const dashInst = new THREE.InstancedMesh(
+				new THREE.BoxGeometry(3.2, 0.03, 0.2),
+				yellowLineMat,
+				Math.max(1, dashCount),
+			);
+			const dummy = new THREE.Object3D();
+			for (let i = 0; i < dashCount; i++) {
+				dummy.position.set(
+					cx - widthX * 0.46 + i * 9.0,
+					0.012,
+					cz,
 				);
-				dash.position.set(x, 0.009, cz);
-				rootGroup.add(dash);
+				dummy.updateMatrix();
+				dashInst.setMatrixAt(i, dummy.matrix);
 			}
+			dashInst.instanceMatrix.needsUpdate = true;
+			rootGroup.add(dashInst);
 		} else {
-			[-widthX * 0.5 - 1.1, widthX * 0.5 + 1.1].forEach((sx) => {
+			[-widthX * 0.5 - 1.2, widthX * 0.5 + 1.2].forEach((sx) => {
 				const sw = new THREE.Mesh(
-					new THREE.BoxGeometry(2.2, 0.07, lengthZ),
+					new THREE.BoxGeometry(2.2, 0.06, lengthZ),
 					sidewalkMat,
 				);
-				sw.position.set(cx + sx, 0.025, cz);
+				sw.position.set(cx + sx, 0.02, cz);
 				sw.receiveShadow = true;
 				rootGroup.add(sw);
 			});
-			for (let z = cz - lengthZ * 0.46; z <= cz + lengthZ * 0.46; z += 6.0) {
-				const dash = new THREE.Mesh(
-					new THREE.BoxGeometry(0.18, 0.03, 2.8),
-					yellowLineMat,
+			const dashCount = Math.floor((lengthZ * 0.92) / 9.0);
+			const dashInst = new THREE.InstancedMesh(
+				new THREE.BoxGeometry(0.2, 0.03, 3.2),
+				yellowLineMat,
+				Math.max(1, dashCount),
+			);
+			const dummy = new THREE.Object3D();
+			for (let i = 0; i < dashCount; i++) {
+				dummy.position.set(
+					cx,
+					0.012,
+					cz - lengthZ * 0.46 + i * 9.0,
 				);
-				dash.position.set(cx, 0.009, z);
-				rootGroup.add(dash);
+				dummy.updateMatrix();
+				dashInst.setMatrixAt(i, dummy.matrix);
 			}
+			dashInst.instanceMatrix.needsUpdate = true;
+			rootGroup.add(dashInst);
 		}
 	};
 
-	addRoadSegment(0, 22.0, 176.0, 10.0, true);
-	addRoadSegment(0, 46.0, 10.0, 48.0, false);
-	addRoadSegment(0, 60.0, 176.0, 10.0, true);
+	for (const seg of CITY_ROADS) {
+		addRoadSegment(seg.x, seg.z, seg.w, seg.d, seg.orientation === "EW");
+	}
 
-	// Streetlamps, Trees & City Blocks
+	// Central Civic Park Lawn & Reflecting Pond between Campus & Civic Center
+	const parkPlaza = new THREE.Mesh(
+		new THREE.BoxGeometry(44, 0.04, 34),
+		new THREE.MeshStandardMaterial({ color: 0x3f4742, roughness: 0.88 }),
+	);
+	parkPlaza.position.set(0, 0.01, 136);
+	parkPlaza.receiveShadow = true;
+	rootGroup.add(parkPlaza);
+
+	const parkPond = new THREE.Mesh(
+		new THREE.CylinderGeometry(8.5, 8.8, 0.08, 28),
+		new THREE.MeshStandardMaterial({
+			color: 0x0e4f6e,
+			roughness: 0.15,
+			metalness: 0.55,
+		}),
+	);
+	parkPond.position.set(0, 0.04, 136);
+	rootGroup.add(parkPond);
+
+	// Kepler Suburbs Community Park Pond (-140, -14)
+	const keplerPond = new THREE.Mesh(
+		new THREE.CylinderGeometry(9.5, 10.0, 0.08, 24),
+		new THREE.MeshStandardMaterial({
+			color: 0x115e75,
+			roughness: 0.18,
+			metalness: 0.5,
+		}),
+	);
+	keplerPond.position.set(-144, 0.03, -18);
+	rootGroup.add(keplerPond);
+
+	// Instanced Streetlamps across all Greater Andromeda Avenues
 	const poleMat = new THREE.MeshStandardMaterial({
 		color: 0x27272a,
 		metalness: 0.7,
@@ -3333,119 +3422,277 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		color: 0x14532d,
 		roughness: 0.85,
 	});
-
-	[
-		[-64, 16],
-		[-32, 16],
-		[-14, 16],
-		[14, 16],
-		[38, 16],
-		[66, 16],
-		[-6, 36],
-		[6, 36],
-		[-6, 52],
-		[6, 52],
-		[-68, 53],
-		[-36, 53],
-		[36, 53],
-		[68, 53],
-	].forEach(([lx, lz]) => {
-		const g = new THREE.Group();
-		g.position.set(lx, 0, lz);
-		const pole = new THREE.Mesh(
-			new THREE.CylinderGeometry(0.08, 0.12, 4.8, 10),
-			poleMat,
-		);
-		pole.position.y = 2.4;
-		pole.castShadow = true;
-		g.add(pole);
-		const lantern = new THREE.Mesh(
-			new THREE.SphereGeometry(0.24, 12, 12),
-			bulbMat,
-		);
-		lantern.position.y = 4.9;
-		g.add(lantern);
-		rootGroup.add(g);
+	const foliageAltMat = new THREE.MeshStandardMaterial({
+		color: 0x1c6437,
+		roughness: 0.86,
 	});
 
-	[
-		[-20, 8, 1.15],
-		[19, 9, 1.2],
-		[9, 12, 0.95],
-		[-26, 14, 1.1],
-		[-46, 36, 1.25],
-		[-28, 42, 1.05],
-		[28, 38, 1.15],
-		[48, 42, 1.3],
-		[-80, 72, 1.2],
-		[-55, 76, 1.1],
-		[54, 74, 1.15],
-		[84, 72, 1.25],
-	].forEach(([tx, tz, ts]) => {
-		const g = new THREE.Group();
-		g.position.set(tx, 0, tz);
-		g.scale.setScalar(ts);
-		const trunk = new THREE.Mesh(
-			new THREE.CylinderGeometry(0.18, 0.28, 2.2, 10),
-			trunkMat,
-		);
-		trunk.position.y = 1.1;
-		trunk.castShadow = true;
-		g.add(trunk);
-		const crown1 = new THREE.Mesh(
-			new THREE.DodecahedronGeometry(1.45, 1),
-			foliageMat,
-		);
-		crown1.position.y = 2.8;
-		crown1.castShadow = true;
-		g.add(crown1);
-		const crown2 = new THREE.Mesh(
-			new THREE.DodecahedronGeometry(1.05, 1),
-			foliageMat,
-		);
-		crown2.position.set(0.4, 3.6, -0.2);
-		g.add(crown2);
-		rootGroup.add(g);
-	});
+	const lampPositions: [number, number][] = [];
+	for (let lx = -150; lx <= 150; lx += 30) {
+		lampPositions.push([lx, 15.2], [lx, 67.2], [lx, 111.2], [lx, 151.2]);
+	}
+	for (let lz = -40; lz <= 145; lz += 32) {
+		lampPositions.push([-65.5, lz], [65.5, lz], [-109.5, lz], [111.5, lz]);
+	}
+	const lampPoleInst = new THREE.InstancedMesh(
+		new THREE.CylinderGeometry(0.08, 0.12, 5.2, 8),
+		poleMat,
+		lampPositions.length,
+	);
+	const lampBulbInst = new THREE.InstancedMesh(
+		new THREE.SphereGeometry(0.26, 8, 8),
+		bulbMat,
+		lampPositions.length,
+	);
+	const instDummy = new THREE.Object3D();
+	lampPositions.forEach(([lx, lz], idx) => {
+		instDummy.position.set(lx, 2.6, lz);
+		instDummy.scale.setScalar(1);
+		instDummy.rotation.set(0, 0, 0);
+		instDummy.updateMatrix();
+		lampPoleInst.setMatrixAt(idx, instDummy.matrix);
 
-	const cityBuildings: [number, number, number, number, number, number][] = [
-		[-38, 38, 14, 11, 10, 0x334155], // Andromeda Savings Bank
-		[-18, 38, 12, 9, 9, 0x3f3f46], // University Bookshop
-		[20, 38, 13, 12, 10, 0x1e293b], // Perseus Municipal Library
-		[42, 38, 16, 14, 11, 0x292524], // Andromeda Telegraph & Post
-		[46, 74, 14, 9, 10, 0x374151], // Downtown Commercial Block
+		instDummy.position.set(lx, 5.3, lz);
+		instDummy.updateMatrix();
+		lampBulbInst.setMatrixAt(idx, instDummy.matrix);
+	});
+	lampPoleInst.instanceMatrix.needsUpdate = true;
+	lampBulbInst.instanceMatrix.needsUpdate = true;
+	rootGroup.add(lampPoleInst, lampBulbInst);
+
+	// Instanced Open-World Park, Campus & Suburban Trees
+	const treeCoords: [number, number, number][] = [
+		// Campus Quad & Peano Hall perimeter
+		[-22, 8, 1.2],
+		[21, 9, 1.25],
+		[11, 12, 1.0],
+		[-26, 14, 1.15],
+		[-24, -22, 1.35],
+		[24, -24, 1.3],
+		[-20, 44, 1.25],
+		[20, 44, 1.2],
+		[62, -26, 1.3],
+		[64, 8, 1.15],
+		// Observatory Ridge Pines
+		[-62, -74, 1.45],
+		[-118, -74, 1.5],
+		[-126, -104, 1.6],
+		[-68, -118, 1.55],
+		[-32, -88, 1.4],
+		[14, -84, 1.35],
+		[48, -78, 1.4],
+		// Civic Park & Central Causeway
+		[-20, 128, 1.25],
+		[20, 128, 1.25],
+		[-22, 144, 1.3],
+		[22, 144, 1.3],
+		[-34, 84, 1.2],
+		[34, 84, 1.2],
+		// Kepler Suburbs Yards & Park
+		[-148, 134, 1.15],
+		[-118, 140, 1.1],
+		[-148, 108, 1.2],
+		[-146, 162, 1.25],
+		[-178, 114, 1.4],
+		[-182, 152, 1.45],
+		[-132, -32, 1.35],
+		[-156, -24, 1.3],
+		[-132, 2, 1.25],
+		[-94, 10, 1.2],
+		[-94, 88, 1.15],
+		// Downtown Perseus Boulevard Planters & Perimeter
+		[134, 106, 1.05],
+		[164, 110, 1.1],
+		[132, 66, 1.15],
+		[132, 32, 1.15],
+		[176, 162, 1.3],
+		[188, 42, 1.35],
+		[186, -18, 1.4],
+		// City Outer Greenbelt
+		[-190, -10, 1.65],
+		[-192, 64, 1.55],
+		[194, 126, 1.6],
+		[102, 188, 1.45],
+		[-102, 192, 1.5],
 	];
-	cityBuildings.forEach(([bx, bz, bw, bh, bd, bcol]) => {
+	const treeTrunkInst = new THREE.InstancedMesh(
+		new THREE.CylinderGeometry(0.22, 0.34, 2.6, 8),
+		trunkMat,
+		treeCoords.length,
+	);
+	const treeCrown1Inst = new THREE.InstancedMesh(
+		new THREE.DodecahedronGeometry(1.65, 1),
+		foliageMat,
+		treeCoords.length,
+	);
+	const treeCrown2Inst = new THREE.InstancedMesh(
+		new THREE.DodecahedronGeometry(1.18, 1),
+		foliageAltMat,
+		treeCoords.length,
+	);
+	treeCoords.forEach(([tx, tz, ts], idx) => {
+		instDummy.position.set(tx, 1.3 * ts, tz);
+		instDummy.scale.setScalar(ts);
+		instDummy.rotation.set(0, idx * 0.7, 0);
+		instDummy.updateMatrix();
+		treeTrunkInst.setMatrixAt(idx, instDummy.matrix);
+
+		instDummy.position.set(tx, 3.1 * ts, tz);
+		instDummy.updateMatrix();
+		treeCrown1Inst.setMatrixAt(idx, instDummy.matrix);
+
+		instDummy.position.set(tx + 0.45 * ts, 4.1 * ts, tz - 0.25 * ts);
+		instDummy.updateMatrix();
+		treeCrown2Inst.setMatrixAt(idx, instDummy.matrix);
+	});
+	treeTrunkInst.instanceMatrix.needsUpdate = true;
+	treeCrown1Inst.instanceMatrix.needsUpdate = true;
+	treeCrown2Inst.instanceMatrix.needsUpdate = true;
+	rootGroup.add(treeTrunkInst, treeCrown1Inst, treeCrown2Inst);
+
+	// 30+ Distinct Multi-Part Open-World City Buildings across all 5 Districts
+	const sharedWindowLitMat = new THREE.MeshStandardMaterial({
+		color: 0xfef3c7,
+		emissive: 0xf59e0b,
+		emissiveIntensity: 0.65,
+		roughness: 0.3,
+	});
+	const sharedWindowCoolMat = new THREE.MeshStandardMaterial({
+		color: 0xdbeafe,
+		emissive: 0x38bdf8,
+		emissiveIntensity: 0.45,
+		roughness: 0.25,
+	});
+	const roofTrimMat = new THREE.MeshStandardMaterial({
+		color: 0x1e293b,
+		roughness: 0.65,
+		metalness: 0.25,
+	});
+
+	for (const b of CITY_BUILDINGS) {
 		const bGroup = new THREE.Group();
-		bGroup.position.set(bx, 0, bz);
-		const bMesh = new THREE.Mesh(
-			new THREE.BoxGeometry(bw, bh, bd),
-			new THREE.MeshStandardMaterial({ color: bcol, roughness: 0.8 }),
-		);
-		bMesh.position.y = bh * 0.5;
-		bMesh.castShadow = true;
-		bMesh.receiveShadow = true;
-		bGroup.add(bMesh);
-		const winLitMat = new THREE.MeshStandardMaterial({
-			color: 0xfef3c7,
-			emissive: 0xf59e0b,
-			emissiveIntensity: 0.7,
+		bGroup.position.set(b.x, 0, b.z);
+
+		const bodyMat = new THREE.MeshStandardMaterial({
+			color: b.wallColor,
+			roughness: 0.82,
 		});
-		for (let wy = 2.4; wy < bh - 1.2; wy += 2.6) {
-			for (let wx = -bw * 0.36; wx <= bw * 0.36; wx += 2.6) {
-				const wPane = new THREE.Mesh(
-					new THREE.BoxGeometry(1.1, 1.3, bd + 0.08),
-					winLitMat,
+		const capMat = new THREE.MeshStandardMaterial({
+			color: b.roofColor,
+			roughness: 0.72,
+			metalness: 0.18,
+		});
+
+		if (b.style === "OBSERVATORY_DOME") {
+			// Grand cylindrical drum + hemispherical astronomical dome + telescope slit
+			const plinth = new THREE.Mesh(
+				new THREE.CylinderGeometry(b.w * 0.48, b.w * 0.52, 2.4, 24),
+				limestoneMat,
+			);
+			plinth.position.y = 1.2;
+			const drum = new THREE.Mesh(
+				new THREE.CylinderGeometry(b.w * 0.42, b.w * 0.44, 7.6, 24),
+				bodyMat,
+			);
+			drum.position.y = 6.2;
+			const dome = new THREE.Mesh(
+				new THREE.SphereGeometry(
+					b.w * 0.42,
+					24,
+					16,
+					0,
+					Math.PI * 2,
+					0,
+					Math.PI * 0.52,
+				),
+				capMat,
+			);
+			dome.position.y = 9.9;
+			const slit = new THREE.Mesh(
+				new THREE.BoxGeometry(2.4, 8.2, b.w * 0.45),
+				roofTrimMat,
+			);
+			slit.position.set(0, 13.4, 3.6);
+			bGroup.add(plinth, drum, dome, slit);
+		} else if (b.style === "SUBURBAN_HOME") {
+			// Cozy two-story or bungalow residence with pitched gable roof & warm porch
+			const walls = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w, b.h * 0.68, b.d),
+				bodyMat,
+			);
+			walls.position.y = b.h * 0.34;
+			const roof = new THREE.Mesh(
+				new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.74, b.h * 0.52, 4),
+				capMat,
+			);
+			roof.position.y = b.h * 0.68 + b.h * 0.26;
+			roof.rotation.y = Math.PI / 4;
+			const porch = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w * 0.45, 0.28, 2.4),
+				limestoneMat,
+			);
+			porch.position.set(0, 0.14, -b.d * 0.5 - 1.0);
+			const winBand = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w * 0.72, 1.15, b.d + 0.12),
+				sharedWindowLitMat,
+			);
+			winBand.position.y = b.h * 0.38;
+			bGroup.add(walls, roof, porch, winBand);
+		} else {
+			// Multi-tier architectural hall / downtown tower / civic landmark
+			const baseH = Math.min(3.4, b.h * 0.28);
+			const podium = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w + 0.6, baseH, b.d + 0.6),
+				limestoneMat,
+			);
+			podium.position.y = baseH * 0.5;
+			const body = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w, b.h - baseH, b.d),
+				bodyMat,
+			);
+			body.position.y = baseH + (b.h - baseH) * 0.5;
+			const cornice = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w + 0.9, 0.75, b.d + 0.9),
+				capMat,
+			);
+			cornice.position.y = b.h + 0.25;
+			bGroup.add(podium, body, cornice);
+
+			// Rooftop penthouse or clocktower cupola
+			if (b.style === "DOWNTOWN_MIDRISE" || b.style === "CIVIC_HALL") {
+				const crown = new THREE.Mesh(
+					new THREE.BoxGeometry(b.w * 0.48, b.style === "CIVIC_HALL" ? 3.8 : 2.6, b.d * 0.48),
+					capMat,
 				);
-				wPane.position.set(wx, wy, 0);
-				bGroup.add(wPane);
+				crown.position.y = b.h + (b.style === "CIVIC_HALL" ? 2.4 : 1.7);
+				bGroup.add(crown);
+			}
+
+			// Horizontal illuminated window bands (lean geometry, strong skyline silhouette!)
+			const wMat =
+				b.style === "DOWNTOWN_MIDRISE"
+					? sharedWindowCoolMat
+					: sharedWindowLitMat;
+			for (let wy = baseH + 1.8; wy < b.h - 1.2; wy += 3.1) {
+				const bandZ = new THREE.Mesh(
+					new THREE.BoxGeometry(b.w * 0.84, 1.15, b.d + 0.14),
+					wMat,
+				);
+				bandZ.position.y = wy;
+				const bandX = new THREE.Mesh(
+					new THREE.BoxGeometry(b.w + 0.14, 1.15, b.d * 0.84),
+					wMat,
+				);
+				bandX.position.y = wy;
+				bGroup.add(bandZ, bandX);
 			}
 		}
+
 		rootGroup.add(bGroup);
 		registerShatterable(bGroup);
-	});
+	}
 
-	// Dr. Pawn's Drivable 1984 Burgundy Station Wagon + 4 Autonomous AI City Traffic Cars
+	// Dr. Pawn's Drivable 1984 Burgundy Station Wagon + 8 Autonomous AI City Traffic Cars
 	const playerCarBuilt = createProceduralStationWagon({
 		bodyColor: 0x7f1d1d,
 		roofColor: 0x991b1b,
@@ -3462,10 +3709,9 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	};
 	rootGroup.add(playerCarGroup);
 
-	const trafficColors = [0x0284c7, 0xd97706, 0x059669, 0x4f46e5];
-	const trafficCars = trafficColors.map((col, idx) => {
+	const trafficCars = CITY_TRAFFIC_LANES.map((lane, idx) => {
 		const built = createProceduralStationWagon({
-			bodyColor: col,
+			bodyColor: lane.color,
 			roofColor: 0xe2e8f0,
 			isWagon: idx % 2 === 0,
 		});
@@ -3473,22 +3719,25 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		return {
 			group: built.group,
 			wheels: built.wheels,
-			laneZ: idx < 2 ? (idx === 0 ? 19.8 : 24.2) : idx === 2 ? 57.8 : 62.2,
-			speed: (idx % 2 === 0 ? 1 : -1) * (9.5 + idx * 1.4),
-			x: -60 + idx * 38,
+			axis: lane.axis,
+			fixedCoord: lane.fixedCoord,
+			pos: lane.startCoord,
+			minCoord: lane.minCoord,
+			maxCoord: lane.maxCoord,
+			speed: lane.speed,
 		};
 	});
 
-	// Relocated Downtown Perseus Dry Cleaners Exterior Walls (around X = 71.2, Z = 72.8)
-	addWallSegment(11.8, 4.2, 0.25, 71.2, 2.1, 76.2); // South Back Wall
-	addWallSegment(0.25, 4.2, 8.2, 65.4, 2.1, 72.8); // West Wall
-	addWallSegment(0.25, 4.2, 8.2, 77.0, 2.1, 72.8); // East Wall
+	// Relocated Downtown Perseus Dry Cleaners Exterior Walls
+	addWallSegment(11.8, 4.2, 0.25, DRY_CLEANER_POS.x, 2.1, DRY_CLEANER_POS.z + 3.4); // South Back Wall
+	addWallSegment(0.25, 4.2, 8.2, DRY_CLEANER_POS.x - 5.8, 2.1, DRY_CLEANER_POS.z); // West Wall
+	addWallSegment(0.25, 4.2, 8.2, DRY_CLEANER_POS.x + 5.8, 2.1, DRY_CLEANER_POS.z); // East Wall
 	// Parking Pad outside Downtown Dry Cleaners
 	const cleanerParking = new THREE.Mesh(
-		new THREE.BoxGeometry(9.0, 0.025, 8.0),
+		new THREE.BoxGeometry(10.0, 0.025, 8.5),
 		asphaltMat,
 	);
-	cleanerParking.position.set(60.5, 0.005, 71.0);
+	cleanerParking.position.set(DRY_CLEANER_POS.x - 10.6, 0.005, DRY_CLEANER_POS.z - 1.4);
 	cleanerParking.receiveShadow = true;
 	rootGroup.add(cleanerParking);
 
@@ -4210,10 +4459,10 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	cafeteriaGroup.add(bistroTop, bistroPed);
 
 	// ============================================================================
-	// 5. SPACE 5 — RELOCATED DOWNTOWN: PERSEUS DRY CLEANERS & HABERDASHERY (x = +71.2, z = +72.8)
+	// 5. SPACE 5 — RELOCATED DOWNTOWN: PERSEUS DRY CLEANERS & HABERDASHERY
 	// ============================================================================
 	const cleanerGroup = new THREE.Group();
-	cleanerGroup.position.set(71.2, 0, 72.8);
+	cleanerGroup.position.set(DRY_CLEANER_POS.x, 0, DRY_CLEANER_POS.z);
 	rootGroup.add(cleanerGroup);
 	registerShatterable(cleanerGroup);
 
@@ -4242,8 +4491,8 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	cleanerBoardMesh.rotation.y = Math.PI;
 	cleanerBoardMesh.userData = {
 		uniInteract: "CLEANER_COUNTER",
-		interactX: 71.2,
-		interactZ: 72.6,
+		interactX: DRY_CLEANER_POS.x,
+		interactZ: DRY_CLEANER_POS.z - 0.2,
 		interactLabel: "Perseus Dry Cleaners Counter (Downtown)",
 	};
 	cleanerGroup.add(cleanerBoardMesh);
@@ -4279,8 +4528,8 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	mannequinGroup.position.set(3.2, 0, 0.8);
 	mannequinGroup.userData = {
 		uniInteract: "BUY_HABERDASHERY_SHIRT",
-		interactX: 74.0,
-		interactZ: 73.0,
+		interactX: DRY_CLEANER_POS.x + 2.8,
+		interactZ: DRY_CLEANER_POS.z + 0.2,
 		interactLabel: "Buy New Oxford Shirt ($68.00)",
 	};
 	const manBase = new THREE.Mesh(
@@ -4369,10 +4618,10 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	cleanerGroup.add(cleanerClosedShutter);
 
 	// ============================================================================
-	// 5B. SPACE 6 — DR. PAWN'S MORTGAGED SUBURBAN HOME: 742 RETROCAUSAL TERRACE (x = -68.0, z = +72.0)
+	// 5B. SPACE 6 — DR. PAWN'S MORTGAGED SUBURBAN HOME: 742 RETROCAUSAL TERRACE
 	// ============================================================================
 	const pawnHouseGroup = new THREE.Group();
-	pawnHouseGroup.position.set(-68.0, 0, 72.0);
+	pawnHouseGroup.position.set(PAWN_HOUSE_POS.x, 0, PAWN_HOUSE_POS.z);
 	rootGroup.add(pawnHouseGroup);
 	registerShatterable(pawnHouseGroup);
 
@@ -4432,13 +4681,13 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	hNorthRight.position.set(3.6, 2.0, -4.8);
 	pawnHouseGroup.add(hSouthWall, hWestWall, hEastWall, hNorthLeft, hNorthRight);
 
-	// Oak Wardrobe Closet inside Bedroom Corner (world -71.6, 0, 74.8)
+	// Oak Wardrobe Closet inside Bedroom Corner
 	const wardrobeGroup = new THREE.Group();
 	wardrobeGroup.position.set(-3.6, 0, 2.8);
 	wardrobeGroup.userData = {
 		uniInteract: "HOME_WARDROBE",
-		interactX: -70.6,
-		interactZ: 73.2,
+		interactX: PAWN_HOUSE_POS.x - 2.6,
+		interactZ: PAWN_HOUSE_POS.z + 1.2,
 		interactLabel: "Open Home Wardrobe (Put on Clean Spare Dress Shirt)",
 	};
 	const wardrobeCabinet = new THREE.Mesh(
@@ -4461,13 +4710,13 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	wardrobeGroup.add(spareShirtHangerGroup);
 	pawnHouseGroup.add(wardrobeGroup);
 
-	// Dr. Pawn's Bed for Resting & Advancing to Next Morning (world -64.8, 0, 74.4)
+	// Dr. Pawn's Bed for Resting & Advancing to Next Morning
 	const bedGroup = new THREE.Group();
 	bedGroup.position.set(3.2, 0, 2.4);
 	bedGroup.userData = {
 		uniInteract: "HOME_BED",
-		interactX: -65.4,
-		interactZ: 72.2,
+		interactX: PAWN_HOUSE_POS.x + 2.6,
+		interactZ: PAWN_HOUSE_POS.z + 0.2,
 		interactLabel: "Sleep in Bed Until 08:30 Next Morning",
 	};
 	const bedFrame = new THREE.Mesh(
@@ -4506,17 +4755,6 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	const houseLight = new THREE.PointLight(0xfde68a, 3.8, 18);
 	houseLight.position.set(0, 3.6, 0);
 	pawnHouseGroup.add(houseLight);
-
-	// Neighboring Suburban Houses along Retrocausal Terrace
-	[-86.0, -48.0].forEach((nx) => {
-		const neighbor = new THREE.Mesh(
-			new THREE.BoxGeometry(9.5, 3.8, 8.5),
-			new THREE.MeshStandardMaterial({ color: 0x44403c, roughness: 0.85 }),
-		);
-		neighbor.position.set(nx, 1.9, 73.0);
-		neighbor.castShadow = true;
-		rootGroup.add(neighbor);
-	});
 
 	// ============================================================================
 	// 6. RAIN PARTICLES ACROSS THE OPEN WORLD & COFFEE SPLASH IN CAFETERIA
@@ -4673,7 +4911,7 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	};
 	rootGroup.add(cashierRig.root);
 
-	// Mr. Henderson now works inside the relocated Downtown Perseus Dry Cleaners (71.2, 0, 74.8)
+	// Mr. Henderson works inside the relocated Downtown Perseus Dry Cleaners
 	const cleanerClerkRig = createHumanAcademicCharacter({
 		archetype: "CLEANER_CLERK",
 		nameTag: "Mr. Henderson",
@@ -4684,12 +4922,12 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		hairColor: 0x6b7280,
 		hasGlasses: true,
 	});
-	cleanerClerkRig.root.position.set(71.2, 0, 74.8);
+	cleanerClerkRig.root.position.set(DRY_CLEANER_POS.x, 0, DRY_CLEANER_POS.z + 2.0);
 	cleanerClerkRig.root.rotation.y = Math.PI;
 	cleanerClerkRig.root.userData = {
 		uniInteract: "CLEANER_COUNTER",
-		interactX: 71.2,
-		interactZ: 72.6,
+		interactX: DRY_CLEANER_POS.x,
+		interactZ: DRY_CLEANER_POS.z - 0.2,
 		interactLabel: "Speak with Mr. Henderson (Dry Cleaners)",
 	};
 	rootGroup.add(cleanerClerkRig.root);
@@ -4752,27 +4990,16 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	rootGroup.add(cafeteriaLight);
 
 	const cleanerLight = new THREE.PointLight(0x67e8f9, 4.2, 20);
-	cleanerLight.position.set(71.2, 3.8, 72.8);
+	cleanerLight.position.set(DRY_CLEANER_POS.x, 3.8, DRY_CLEANER_POS.z);
 	rootGroup.add(cleanerLight);
 
 	// ============================================================================
 	// 9. PROCEDURAL TRAM / METRO TRANSIT NETWORK (GAMTA RETROCAUSAL LINE 1)
+	// Routed cleanly along dedicated outer boulevards — ZERO building clipping!
 	// ============================================================================
-	const tramCurvePoints = [
-		new THREE.Vector3(0, 0.25, 13.5), // Station 1: Peano Quad (Campus Center)
-		new THREE.Vector3(26, 0.25, 18.0), // East along University Ave
-		new THREE.Vector3(50, 0.25, 45.0), // Diagonal cut southeast towards downtown
-		new THREE.Vector3(58, 0.25, 66.0), // Station 2: Perseus Downtown Transit Plaza
-		new THREE.Vector3(38, 0.25, 75.0), // Downtown south loop
-		new THREE.Vector3(0, 0.25, 72.0), // Central boulevard cross
-		new THREE.Vector3(-38, 0.25, 75.0), // Suburbs transition
-		new THREE.Vector3(-58, 0.25, 66.0), // Station 3: Kepler Suburbs Station (Home)
-		new THREE.Vector3(-50, 0.25, 42.0), // Cut north along West Ring
-		new THREE.Vector3(-26, 0.25, 18.0), // Approaching campus from west
-		new THREE.Vector3(-16, 0.25, -12.0), // North transit corridor to Observatory
-		new THREE.Vector3(0, 0.25, -32.0), // Station 4: North Observatory Terminus
-		new THREE.Vector3(16, 0.25, -12.0), // South return corridor to Peano Quad
-	];
+	const tramCurvePoints = TRAM_ROUTE_WAYPOINTS.map(
+		(wp) => new THREE.Vector3(wp.x, 0.25, wp.z),
+	);
 	const tramTrackCurve = new THREE.CatmullRomCurve3(tramCurvePoints, true);
 
 	const railSteelMat = new THREE.MeshStandardMaterial({
@@ -4795,8 +5022,28 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	});
 	const catenaryWireMat = new THREE.MeshBasicMaterial({ color: 0x475569 });
 
-	// Generate Track Bed, Ties, Double Steel Rails & Overhead Catenary along the Curve
-	const trackSampleCount = 180;
+	// Generate Track Bed, Ties & Double Steel Rails via InstancedMesh for crisp open-world framerate
+	const trackSampleCount = 320;
+	const ballastInst = new THREE.InstancedMesh(
+		new THREE.BoxGeometry(3.6, 0.12, 2.7),
+		ballastMat,
+		trackSampleCount,
+	);
+	const tieCount = Math.ceil(trackSampleCount / 2);
+	const tieInst = new THREE.InstancedMesh(
+		new THREE.BoxGeometry(2.6, 0.1, 0.34),
+		tieMat,
+		tieCount,
+	);
+	const railInst = new THREE.InstancedMesh(
+		new THREE.BoxGeometry(0.09, 0.12, 2.75),
+		railSteelMat,
+		trackSampleCount * 2,
+	);
+	const trackDummy = new THREE.Object3D();
+	let tieIdx = 0;
+	let railIdx = 0;
+
 	for (let s = 0; s < trackSampleCount; s++) {
 		const t = s / trackSampleCount;
 		const pt = tramTrackCurve.getPointAt(t);
@@ -4804,59 +5051,46 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
 		const yaw = Math.atan2(tangent.x, tangent.z);
 
-		// Ballast gravel gravel bed chunk
-		const ballastChunk = new THREE.Mesh(
-			new THREE.BoxGeometry(3.6, 0.12, 1.4),
-			ballastMat,
-		);
-		ballastChunk.position.set(pt.x, 0.05, pt.z);
-		ballastChunk.rotation.y = yaw;
-		ballastChunk.receiveShadow = true;
-		rootGroup.add(ballastChunk);
+		trackDummy.position.set(pt.x, 0.05, pt.z);
+		trackDummy.rotation.set(0, yaw, 0);
+		trackDummy.scale.setScalar(1);
+		trackDummy.updateMatrix();
+		ballastInst.setMatrixAt(s, trackDummy.matrix);
 
-		// Wooden Cross Sleepers / Ties (every 2 samples)
-		if (s % 2 === 0) {
-			const tie = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.1, 0.32), tieMat);
-			tie.position.set(pt.x, 0.12, pt.z);
-			tie.rotation.y = yaw;
-			tie.receiveShadow = true;
-			rootGroup.add(tie);
+		if (s % 2 === 0 && tieIdx < tieCount) {
+			trackDummy.position.set(pt.x, 0.12, pt.z);
+			trackDummy.updateMatrix();
+			tieInst.setMatrixAt(tieIdx++, trackDummy.matrix);
 		}
 
-		// Steel Parallel Rails (Left & Right Rails at standard gauge 1.435m)
-		[-0.72, 0.72].forEach((offsetDist) => {
-			const railSegment = new THREE.Mesh(
-				new THREE.BoxGeometry(0.08, 0.12, 1.45),
-				railSteelMat,
+		for (const offsetDist of [-0.72, 0.72]) {
+			trackDummy.position.set(
+				pt.x + normal.x * offsetDist,
+				0.22,
+				pt.z + normal.z * offsetDist,
 			);
-			const railPos = pt.clone().add(normal.clone().multiplyScalar(offsetDist));
-			railSegment.position.set(railPos.x, 0.22, railPos.z);
-			railSegment.rotation.y = yaw;
-			rootGroup.add(railSegment);
-		});
+			trackDummy.updateMatrix();
+			railInst.setMatrixAt(railIdx++, trackDummy.matrix);
+		}
 
-		// Catenary Gantries & Overhead Power Wires (every 15 samples)
-		if (s % 15 === 0) {
+		// Catenary Gantries every 16 samples
+		if (s % 16 === 0) {
 			const gantryGroup = new THREE.Group();
 			gantryGroup.position.set(pt.x, 0, pt.z);
 			gantryGroup.rotation.y = yaw;
 
-			// Steel vertical support pole
 			const pole = new THREE.Mesh(
-				new THREE.CylinderGeometry(0.1, 0.14, 4.8, 10),
+				new THREE.CylinderGeometry(0.1, 0.14, 4.8, 8),
 				gantryPoleMat,
 			);
 			pole.position.set(2.4, 2.4, 0);
-			pole.castShadow = true;
 
-			// Horizontal cantilever arm extending over tracks
 			const arm = new THREE.Mesh(
 				new THREE.BoxGeometry(3.2, 0.1, 0.12),
 				gantryPoleMat,
 			);
 			arm.position.set(1.0, 4.4, 0);
 
-			// Contact wire insulator & wire dropper
 			const dropper = new THREE.Mesh(
 				new THREE.CylinderGeometry(0.02, 0.02, 0.45, 6),
 				gantryPoleMat,
@@ -4867,11 +5101,15 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 			rootGroup.add(gantryGroup);
 		}
 	}
+	ballastInst.instanceMatrix.needsUpdate = true;
+	tieInst.instanceMatrix.needsUpdate = true;
+	railInst.instanceMatrix.needsUpdate = true;
+	rootGroup.add(ballastInst, tieInst, railInst);
 
 	// Continuous overhead wire ring
 	const wirePoints: THREE.Vector3[] = [];
-	for (let w = 0; w <= 100; w++) {
-		const pt = tramTrackCurve.getPointAt(w / 100);
+	for (let w = 0; w <= 160; w++) {
+		const pt = tramTrackCurve.getPointAt(w / 160);
 		wirePoints.push(new THREE.Vector3(pt.x, 4.15, pt.z));
 	}
 	const wireGeo = new THREE.BufferGeometry().setFromPoints(wirePoints);
@@ -5227,7 +5465,7 @@ export function updateUniversityOfficeScene(
 			rig.tramDwellTimer -= rawDelta;
 			rig.tramSpeed = THREE.MathUtils.damp(rig.tramSpeed, 0, 4, rawDelta);
 		} else {
-			rig.tramSpeed = THREE.MathUtils.damp(rig.tramSpeed, 0.018, 2, rawDelta);
+			rig.tramSpeed = THREE.MathUtils.damp(rig.tramSpeed, 0.011, 2, rawDelta);
 			rig.tramProgress = (rig.tramProgress + rig.tramSpeed * rawDelta) % 1.0;
 		}
 
@@ -5236,7 +5474,7 @@ export function updateUniversityOfficeScene(
 		rig.tramGroup.position.set(tramPos.x, 0.08, tramPos.z);
 		rig.tramGroup.rotation.y = Math.atan2(tramTangent.x, tramTangent.z);
 
-		const tramWheelSpin = rig.tramSpeed * 1200 * rawDelta;
+		const tramWheelSpin = rig.tramSpeed * 1800 * rawDelta;
 		rig.tramWheels.forEach((wg) => {
 			wg.children.forEach((c) => {
 				c.rotation.x += tramWheelSpin;
@@ -5247,11 +5485,11 @@ export function updateUniversityOfficeScene(
 		if (rig.tramDwellTimer <= 0) {
 			for (const st of rig.tramStations) {
 				const dist = Math.hypot(tramPos.x - st.x, tramPos.z - st.z);
-				if (dist < 3.2 && rig.tramCurrentStation !== st.id) {
+				if (dist < 4.0 && rig.tramCurrentStation !== st.id) {
 					rig.tramCurrentStation = st.id;
-					rig.tramDwellTimer = 4.2; // Dwell for 4.2 seconds at each station
+					rig.tramDwellTimer = 3.8; // Dwell for 3.8 seconds at each station
 					break;
-				} else if (dist > 6.0 && rig.tramCurrentStation === st.id) {
+				} else if (dist > 7.5 && rig.tramCurrentStation === st.id) {
 					rig.tramCurrentStation = null;
 				}
 			}
@@ -5260,18 +5498,25 @@ export function updateUniversityOfficeScene(
 
 	if (!isShattering) {
 		rig.trafficCars.forEach((tc) => {
-			tc.x += tc.speed * rawDelta;
-			if (tc.speed > 0 && tc.x > 86) tc.x = -86;
-			if (tc.speed < 0 && tc.x < -86) tc.x = 86;
+			const nextPos = tc.pos + tc.speed * rawDelta;
+			const carX = tc.axis === "X" ? nextPos : tc.fixedCoord;
+			const carZ = tc.axis === "Z" ? nextPos : tc.fixedCoord;
 			const distToPlayer = Math.hypot(
-				tc.x - state.playerWorldX,
-				tc.laneZ - state.playerWorldZ,
+				carX - state.playerWorldX,
+				carZ - state.playerWorldZ,
 			);
-			if (distToPlayer < 5.5) {
-				tc.x -= tc.speed * rawDelta;
+			if (distToPlayer >= 6.0) {
+				tc.pos = nextPos;
+				if (tc.speed > 0 && tc.pos > tc.maxCoord) tc.pos = tc.minCoord;
+				if (tc.speed < 0 && tc.pos < tc.minCoord) tc.pos = tc.maxCoord;
 			}
-			tc.group.position.set(tc.x, 0, tc.laneZ);
-			tc.group.rotation.y = tc.speed > 0 ? Math.PI / 2 : -Math.PI / 2;
+			if (tc.axis === "X") {
+				tc.group.position.set(tc.pos, 0, tc.fixedCoord);
+				tc.group.rotation.y = tc.speed > 0 ? Math.PI / 2 : -Math.PI / 2;
+			} else {
+				tc.group.position.set(tc.fixedCoord, 0, tc.pos);
+				tc.group.rotation.y = tc.speed > 0 ? 0 : Math.PI;
+			}
 		});
 	}
 

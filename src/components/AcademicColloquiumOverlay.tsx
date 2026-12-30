@@ -34,6 +34,7 @@ import {
 	predictedChiralAsymmetry,
 	refreshManuscript,
 } from "../academic/lemmaMathematics";
+import { CITY_TRAM_STATIONS } from "../academic/cityLayout";
 import { formatSquareName } from "../engine/chessEngine";
 import { UNIVERSITY_ROOM_CENTERS } from "../three/universityOfficeBuilder";
 import type {
@@ -44,6 +45,7 @@ import type {
 	PieceType,
 	UniversityRoomId,
 } from "../types/game";
+import { CityMinimapWidget } from "./CityMinimapWidget";
 
 export const DAY_NAMES = [
 	"Monday",
@@ -624,6 +626,7 @@ interface AcademicColloquiumOverlayProps {
 	onToggleUniFirstPerson?: () => void;
 	onToggleFreeMouseLook?: () => void;
 	onResetUniCamera?: () => void;
+	getPlayerPos?: () => { x: number; z: number; yaw: number };
 }
 
 export const AcademicColloquiumOverlay: React.FC<
@@ -679,8 +682,10 @@ export const AcademicColloquiumOverlay: React.FC<
 	onToggleUniFirstPerson,
 	onToggleFreeMouseLook,
 	onResetUniCamera,
+	getPlayerPos,
 }) => {
 	const [dismissedLog, setDismissedLog] = React.useState<string | null>(null);
+	const [cityMapOpen, setCityMapOpen] = React.useState<boolean>(true);
 	const wb = colloquium.proofWorkbench;
 	const boundaryReading = evaluateBoundary(wb.boundaryAlpha, wb.boundaryBeta);
 	const jacobianReading = evaluateJacobian(wb.jacobianKappa12, wb.jacobianKappa21);
@@ -716,7 +721,7 @@ export const AcademicColloquiumOverlay: React.FC<
 		const s = colloquium.realityShatterProgressSec || 0;
 		return (
 			<div className="pointer-events-none fixed inset-0 z-50 flex flex-col justify-between p-6 md:p-10">
-				<div className="max-w-md bg-[#05070D]/75 border border-amber-400/40 rounded-2xl px-5 py-4 backdrop-blur-md shadow-2xl font-serif">
+				<div className="max-w-md bg-[#05070D]/92 border border-amber-400/40 rounded-2xl px-5 py-4 shadow-2xl font-serif">
 					<div className="text-[10px] font-mono uppercase tracking-[0.25em] text-amber-300">
 						{s < 3 ? "PEANO HALL FRACTURES" : "THE BOARD REMEMBERS"}
 					</div>
@@ -938,7 +943,7 @@ export const AcademicColloquiumOverlay: React.FC<
 
 			{/* Settlement deposition — a napkin, not a solution */}
 			{colloquium.depositionModalOpen && (
-				<div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-lg grayscale-[0.35]">
+				<div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95 grayscale-[0.35]">
 					<div className="max-w-xl w-full bg-[#0a0c12] border border-fuchsia-500/40 rounded-2xl p-6 text-slate-100 space-y-4 shadow-2xl">
 						<div className="text-[10px] font-mono uppercase tracking-widest text-fuchsia-300">
 							Vance &amp; Assoc. · Strip-Mall Suite 2B · Settlement Deposition
@@ -968,7 +973,7 @@ export const AcademicColloquiumOverlay: React.FC<
 			{/* 1. MINIMAL TOP HUD: Compact Status Pill (Left) + On-Demand Notebook & Camera Toggles (Right) */}
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				{/* Top-Left: Compact Diegetic Status Strip */}
-				<div className="pointer-events-auto bg-[#060911]/78 hover:bg-[#060911]/92 border border-slate-800/80 rounded-2xl px-3.5 py-2 backdrop-blur-md shadow-xl flex flex-wrap items-center gap-2.5 transition-colors">
+				<div className="pointer-events-auto bg-[#060911]/92 hover:bg-[#060911] border border-slate-800/80 rounded-2xl px-3.5 py-2 shadow-xl flex flex-wrap items-center gap-2.5 transition-colors">
 					<div className="flex items-center gap-2 pr-2 border-r border-slate-800/80">
 						<Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
 						<span className="font-mono text-xs font-extrabold text-white tracking-tight">
@@ -1071,7 +1076,7 @@ export const AcademicColloquiumOverlay: React.FC<
 						<button
 							type="button"
 							onClick={onToggleDriveCar}
-							className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 backdrop-blur-md transition-all ${
+							className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all ${
 								colloquium.isDrivingCar
 									? "bg-amber-400 text-slate-950 shadow-lg"
 									: "bg-[#060911]/78 hover:bg-slate-900 text-amber-300 border border-amber-500/40"
@@ -1088,7 +1093,7 @@ export const AcademicColloquiumOverlay: React.FC<
 						<button
 							type="button"
 							onClick={onOpenTransitModal}
-							className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 backdrop-blur-md transition-all ${
+							className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all ${
 								colloquium.isRidingTram
 									? "bg-teal-400 text-slate-950 shadow-lg animate-pulse"
 									: "bg-[#060911]/78 hover:bg-slate-900 text-teal-300 border border-teal-500/40"
@@ -1113,7 +1118,7 @@ export const AcademicColloquiumOverlay: React.FC<
 									: "CHALKBOARD_PROOF",
 							)
 						}
-						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 backdrop-blur-md transition-all ${
+						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all ${
 							colloquium.activeDrawerTab === "CHALKBOARD_PROOF"
 								? "bg-emerald-400 text-slate-950 shadow-lg"
 								: "bg-[#060911]/78 hover:bg-slate-900 text-emerald-300 border border-slate-800/90"
@@ -1133,7 +1138,7 @@ export const AcademicColloquiumOverlay: React.FC<
 									: "FINANCE_LEDGER",
 							)
 						}
-						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 backdrop-blur-md transition-all ${
+						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all ${
 							colloquium.activeDrawerTab === "FINANCE_LEDGER"
 								? "bg-sky-400 text-slate-950 shadow-lg"
 								: "bg-[#060911]/78 hover:bg-slate-900 text-sky-300 border border-slate-800/90"
@@ -1153,7 +1158,7 @@ export const AcademicColloquiumOverlay: React.FC<
 									: "CALENDAR_NPCS",
 							)
 						}
-						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 backdrop-blur-md transition-all ${
+						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all ${
 							colloquium.activeDrawerTab === "CALENDAR_NPCS"
 								? "bg-amber-400 text-slate-950 shadow-lg"
 								: "bg-[#060911]/78 hover:bg-slate-900 text-amber-200 border border-slate-800/90"
@@ -1173,7 +1178,7 @@ export const AcademicColloquiumOverlay: React.FC<
 									: "PINE_MAIL",
 							)
 						}
-						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 backdrop-blur-md transition-all ${
+						className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all ${
 							colloquium.activeDrawerTab === "PINE_MAIL"
 								? "bg-indigo-400 text-slate-950 shadow-lg"
 								: "bg-[#060911]/78 hover:bg-slate-900 text-indigo-200 border border-slate-800/90"
@@ -1199,7 +1204,7 @@ export const AcademicColloquiumOverlay: React.FC<
 										: "LEGAL_MARITAL",
 								)
 							}
-							className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 backdrop-blur-md transition-all ${
+							className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer flex items-center gap-1.5 transition-all ${
 								colloquium.activeDrawerTab === "LEGAL_MARITAL"
 									? "bg-rose-400 text-slate-950 shadow-lg"
 									: "bg-[#060911]/78 hover:bg-slate-900 text-rose-200 border border-rose-800/60"
@@ -1212,7 +1217,7 @@ export const AcademicColloquiumOverlay: React.FC<
 					)}
 
 					{/* Compact Camera POV Controls */}
-					<div className="flex items-center gap-1 bg-[#060911]/78 border border-slate-800/90 rounded-xl px-1.5 py-1 backdrop-blur-md">
+					<div className="flex items-center gap-1 bg-[#060911]/92 border border-slate-800/90 rounded-xl px-1.5 py-1">
 						{onToggleUniFirstPerson && (
 							<button
 								type="button"
@@ -1259,7 +1264,7 @@ export const AcademicColloquiumOverlay: React.FC<
 			{colloquium.activeDrawerTab !== "NONE" && (
 				<div
 					role="presentation"
-					className="pointer-events-auto fixed inset-0 z-40 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+					className="pointer-events-auto fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4"
 					onClick={() => onSetDrawerTab("NONE")}
 					onKeyDown={(e) => {
 						if (e.key === "Escape") onSetDrawerTab("NONE");
@@ -1268,7 +1273,7 @@ export const AcademicColloquiumOverlay: React.FC<
 					<div
 						role="dialog"
 						aria-modal="true"
-						className="w-full max-w-3xl max-h-[80vh] overflow-y-auto bg-[#080C15]/96 border border-slate-700/90 rounded-2xl p-5 md:p-6 backdrop-blur-md shadow-[0_0_80px_rgba(0,0,0,0.92)] text-slate-200 flex flex-col gap-4"
+						className="w-full max-w-3xl max-h-[80vh] overflow-y-auto bg-[#080C15] border border-slate-700/90 rounded-2xl p-5 md:p-6 shadow-[0_0_80px_rgba(0,0,0,0.92)] text-slate-200 flex flex-col gap-4"
 						onClick={(e) => e.stopPropagation()}
 						onKeyDown={(e) => e.stopPropagation()}
 					>
@@ -2192,7 +2197,7 @@ export const AcademicColloquiumOverlay: React.FC<
 			<div className="flex flex-col items-center gap-2">
 				{/* Ephemeral Story Subtitle Toast (Dismissible, Show-Don't-Tell) */}
 				{showNarrativeToast && (
-					<div className="pointer-events-auto max-w-2xl w-full bg-[#060911]/82 border border-slate-800/80 rounded-xl px-4 py-2 backdrop-blur-md shadow-lg flex items-center justify-between gap-3">
+					<div className="pointer-events-auto max-w-2xl w-full bg-[#060911]/92 border border-slate-800/80 rounded-xl px-4 py-2 shadow-lg flex items-center justify-between gap-3">
 						<p className="font-serif text-xs md:text-sm text-slate-200 leading-snug">
 							{latestNarrativeLine}
 						</p>
@@ -2208,7 +2213,7 @@ export const AcademicColloquiumOverlay: React.FC<
 				)}
 
 				{/* Single Sleek Bottom Bar: Contextual Room Interactions + Quick Room Walk Pills */}
-				<div className="pointer-events-auto bg-[#060911]/82 hover:bg-[#060911]/94 border border-slate-800/85 rounded-2xl px-3.5 py-2 backdrop-blur-md shadow-2xl flex flex-wrap items-center justify-center gap-2 transition-colors">
+				<div className="pointer-events-auto max-w-[min(96vw,1120px)] bg-[#060911]/92 hover:bg-[#060911] border border-slate-800/85 rounded-2xl px-3 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-1.5 transition-colors">
 					{/* Active Appointment in current room */}
 					{activeApptInRoom && (
 						<button
@@ -2513,9 +2518,9 @@ export const AcademicColloquiumOverlay: React.FC<
 								["FACULTY_CORRIDOR", "Corridor"],
 								["SEMINAR_ROOM_204", "Seminar 204"],
 								["CAFETERIA", "Cafeteria"],
-								["CAMPUS_QUAD", "🚗 Parking"],
-								["DRY_CLEANER", "🏙️ Cleaners"],
-								["PAWN_HOUSE", "🏡 Home"],
+								["CAMPUS_QUAD", "Campus Quad"],
+								["DRY_CLEANER", "Dry Cleaners"],
+								["PAWN_HOUSE", "Home"],
 							] as [UniversityRoomId, string][]
 						).map(([roomId, label]) => (
 							<button
@@ -2537,8 +2542,8 @@ export const AcademicColloquiumOverlay: React.FC<
 
 			{/* GAMTA RETROCAUSAL LINE 1 · RAPID TRANSIT BOARDING TERMINAL MODAL */}
 			{colloquium.tramTransitModalOpen && (
-				<div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
-					<div className="w-full max-w-2xl rounded-2xl border border-teal-500/40 bg-[#09151f]/95 shadow-2xl p-6 text-slate-100 flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
+				<div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/88">
+					<div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-teal-500/40 bg-[#09151f] shadow-2xl p-6 text-slate-100 flex flex-col gap-4">
 						<div className="flex items-center justify-between border-b border-slate-800 pb-3">
 							<div className="flex items-center gap-3">
 								<div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/50 flex items-center justify-center text-teal-300">
@@ -2549,8 +2554,8 @@ export const AcademicColloquiumOverlay: React.FC<
 										GAMTA RETROCAUSAL LINE 1 · RAPID TRANSIT TERMINAL
 									</h2>
 									<p className="text-xs text-slate-400 font-mono">
-										Greater Andromeda Metropolitan Transit Authority · Automated
-										Boarding Kiosk
+										Greater Andromeda Metropolitan Transit Authority ·{" "}
+										{CITY_TRAM_STATIONS.length}-Station City Loop
 									</p>
 								</div>
 							</div>
@@ -2582,8 +2587,8 @@ export const AcademicColloquiumOverlay: React.FC<
 									<span>🚗 1984 Station Wagon</span>
 								</div>
 								<p className="text-slate-300 text-[10px] leading-relaxed">
-									Fast manual driving (up to 45 mph), door-to-door, but requires
-									parking and manual control.
+									Fast manual driving (up to 45 mph), door-to-door across all
+									city avenues.
 								</p>
 							</div>
 							<div className="p-2.5 rounded-lg bg-slate-800/40 border border-slate-700/40">
@@ -2592,8 +2597,8 @@ export const AcademicColloquiumOverlay: React.FC<
 									<span>Walking On Foot</span>
 								</div>
 								<p className="text-slate-400 text-[10px] leading-relaxed">
-									Free, but takes 25–35 min & costs 12 Energy. High risk of
-									missing scheduled review windows!
+									Free, but takes 25–35 min &amp; costs 12 Energy across the
+									open city.
 								</p>
 							</div>
 						</div>
@@ -2610,40 +2615,7 @@ export const AcademicColloquiumOverlay: React.FC<
 
 						{/* Stations Selection Grid */}
 						<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-							{[
-								{
-									id: "PEANO_QUAD",
-									name: "Peano Quad Station",
-									shortLabel: "Peano Quad (Campus)",
-									desc: "Direct access to Peano Hall, Office 4B, Seminar 204 & Cafeteria",
-									roomTarget: "CAMPUS_QUAD" as UniversityRoomId,
-									badge: "🏫 Academic Hub",
-								},
-								{
-									id: "DOWNTOWN_PERSEUS",
-									name: "Perseus Downtown Transit Plaza",
-									shortLabel: "Downtown Cleaners",
-									desc: "Commercial District · Downtown Perseus Dry Cleaners & Haberdashery",
-									roomTarget: "DRY_CLEANER" as UniversityRoomId,
-									badge: "👔 Cleaners & Shops",
-								},
-								{
-									id: "KEPLER_SUBURBS",
-									name: "Kepler Suburbs Station",
-									shortLabel: "Kepler Suburbs (Home)",
-									desc: "742 Retrocausal Terrace · Dr. Pawn’s House, Wardrobe (Spare Shirt) & Bed",
-									roomTarget: "PAWN_HOUSE" as UniversityRoomId,
-									badge: "🏡 Dr. Pawn Residence",
-								},
-								{
-									id: "OBSERVATORY_TERMINUS",
-									name: "North Observatory Terminus",
-									shortLabel: "North Observatory",
-									desc: "High-Altitude Quantum Interferometer Bluff overlooking the city & campus",
-									roomTarget: "CAMPUS_QUAD" as UniversityRoomId,
-									badge: "🔭 Quantum Terminus",
-								},
-							].map((st) => (
+							{CITY_TRAM_STATIONS.map((st) => (
 								<div
 									key={st.id}
 									className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/70 flex flex-col justify-between gap-2.5 hover:border-teal-500/50 transition-all"
@@ -2653,12 +2625,12 @@ export const AcademicColloquiumOverlay: React.FC<
 											<span className="font-bold text-teal-200 text-sm font-mono">
 												{st.name}
 											</span>
-											<span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-950 text-teal-300 font-mono border border-teal-800/60">
+											<span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-950 text-teal-300 font-mono border border-teal-800/60 shrink-0">
 												{st.badge}
 											</span>
 										</div>
 										<p className="text-xs text-slate-400 font-mono leading-relaxed">
-											{st.desc}
+											{st.description}
 										</p>
 									</div>
 									<button
@@ -2679,6 +2651,17 @@ export const AcademicColloquiumOverlay: React.FC<
 						</div>
 					</div>
 				</div>
+			)}
+
+			{getPlayerPos && (
+				<CityMinimapWidget
+					getPlayerPos={getPlayerPos}
+					currentRoom={colloquium.currentRoom}
+					isRidingTram={Boolean(colloquium.isRidingTram)}
+					isDrivingCar={Boolean(colloquium.isDrivingCar)}
+					isOpen={cityMapOpen}
+					onToggle={() => setCityMapOpen((prev) => !prev)}
+				/>
 			)}
 		</div>
 	);

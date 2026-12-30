@@ -98,7 +98,7 @@ export function ChessViewChronicleStrip({
 	return (
 		<div className="pointer-events-none fixed top-16.5 left-6 z-20 flex flex-col gap-2.5 max-w-md">
 			{/* Chapter, Active Reality & Quick Branch Switcher */}
-			<div className="pointer-events-auto drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] bg-[#080B14]/85 border border-slate-800/90 rounded-xl px-4 py-2.5 backdrop-blur-sm">
+			<div className="pointer-events-auto drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] bg-[#080B14]/94 border border-slate-800/90 rounded-xl px-4 py-2.5">
 				<div className="flex items-center justify-between gap-3">
 					<div className="font-mono text-[11px] tracking-[0.16em] text-amber-400/90 uppercase font-bold">
 						{timelineBranchLabel} · Turn {turnNumber}
@@ -172,16 +172,15 @@ export function ChessViewChronicleStrip({
 							{multiverseState.rememberedSquares.length}
 						</strong>
 					</span>
-					<button
-						type="button"
-						onClick={onAdvanceWatchShowcase}
-						className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 font-bold cursor-pointer transition-colors"
-						title="Step through the 5-stage Multiversal Pocket Watch Evolution Showcase"
-					>
-						{watchShowcaseStep === 0
-							? "Watch Showcase →"
-							: `Watch Stage ${watchShowcaseStep}/5 →`}
-					</button>
+					{watchShowcaseStep > 0 && (
+						<button
+							type="button"
+							onClick={onAdvanceWatchShowcase}
+							className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 font-bold cursor-pointer transition-colors"
+						>
+							Watch Stage {watchShowcaseStep}/5 →
+						</button>
+					)}
 				</div>
 
 				{watchEventBanner && (
@@ -346,33 +345,25 @@ export function ChessViewChronicleStrip({
 								</button>
 							</div>
 
-							{selectedPiece.type === "p" && (
+							{selectedPiece.type === "p" && selectedPiece.isSentientTheorem && (
 								<button
 									type="button"
 									onClick={() =>
 										onCheckmateYesterdayShowcase(
-											Boolean(
-												selectedPiece.isSentientTheorem &&
-													selectedPiece.theoremStatus === "PUBLISHED",
-											),
+											selectedPiece.theoremStatus === "PUBLISHED",
 										)
 									}
-									className="mt-2 w-full px-3 py-1.5 bg-linear-to-r from-sky-500/30 to-amber-500/30 hover:from-sky-500/45 hover:to-amber-500/45 border border-sky-400/75 rounded-lg text-[10px] font-mono font-bold text-sky-100 flex items-center justify-between transition-colors cursor-pointer shadow-[0_0_18px_rgba(56,189,248,0.25)]"
-									title="Merge this Pawn with its alternate-timeline self to formulate a Sentient Mathematical Theorem, undergo Academic Peer Review as Tweed-Suited Professors, and unlock Checkmate Yesterday!"
+									className="mt-2 w-full px-3 py-1.5 bg-linear-to-r from-sky-500/30 to-amber-500/30 hover:from-sky-500/45 hover:to-amber-500/45 border border-sky-400/75 rounded-lg text-[10px] font-mono font-bold text-sky-100 flex items-center justify-between transition-colors cursor-pointer"
 								>
 									<span>
-										{selectedPiece.isSentientTheorem
-											? selectedPiece.theoremStatus === "PUBLISHED"
-												? "⊢ Execute Published Q.E.D. Checkmate Yesterday"
-												: "🎓 Continue Academic Peer Review (In Session)"
-											: "🎓 Merge Alternate Pawn → Develop Sentient Theorem"}
+										{selectedPiece.theoremStatus === "PUBLISHED"
+											? "⊢ Execute Published Q.E.D. Checkmate Yesterday"
+											: "🎓 Continue Academic Peer Review"}
 									</span>
 									<span className="text-amber-300 font-bold">
-										{selectedPiece.isSentientTheorem
-											? selectedPiece.theoremStatus === "PUBLISHED"
-												? "Δt = −1 →"
-												: "Peer Review →"
-											: "Preprint →"}
+										{selectedPiece.theoremStatus === "PUBLISHED"
+											? "Δt = −1 →"
+											: "Resume →"}
 									</span>
 								</button>
 							)}

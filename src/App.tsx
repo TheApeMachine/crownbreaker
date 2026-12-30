@@ -5,17 +5,45 @@ import { soundEngine } from "./audio/soundEngine";
 import { AcademicColloquiumOverlay } from "./components/AcademicColloquiumOverlay";
 import { AutoPlayDemoBanner } from "./components/AutoPlayDemoBanner";
 import { CausalCollapseOverlay } from "./components/CausalCollapseOverlay";
+import { CheatDrawerModal } from "./components/CheatDrawerModal";
 import { ChessBottomControlDock } from "./components/ChessBottomControlDock";
 import { ChessViewChronicleStrip } from "./components/ChessViewChronicleStrip";
 import { CodexModal } from "./components/CodexModal";
 import { CombatHudOverlay } from "./components/CombatHudOverlay";
+import { GameMenuOverlay } from "./components/GameMenuOverlay";
 import { GameTopHeader } from "./components/GameTopHeader";
 import { MultiverseModal } from "./components/MultiverseModal";
+import { PauseMenuOverlay } from "./components/PauseMenuOverlay";
 import { RealmHudOverlay } from "./components/RealmHudOverlay";
+import { StudioIntroOverlay } from "./components/StudioIntroOverlay";
+import {
+	type TutorialActionId,
+	TutorialOverlay,
+} from "./components/TutorialOverlay";
 import { WarVictoryModal } from "./components/WarVictoryModal";
-import { createInitialBoard } from "./engine/chessEngine";
+import {
+	createInitialBoard,
+	getValidMovesForPiece,
+} from "./engine/chessEngine";
 import { createInitialMultiverseState } from "./engine/multiverseEngine";
 import type { PortalBoardExitEvaluation } from "./engine/realmEngine";
+import {
+	createCheatBuffer,
+	isEditableTarget,
+	pushCheatKey,
+} from "./game/cheatCodes";
+import {
+	type TutorialEventType,
+	type TutorialState,
+	advanceTutorialStep,
+	createTutorialState,
+	evaluateTutorialEvent,
+	exitTutorial,
+	loadCompletedTutorialLessons,
+	previousTutorialStep,
+	saveCompletedTutorialLessons,
+	startTutorial,
+} from "./game/tutorialEngine";
 import { useAcademicColloquiumActions } from "./hooks/useAcademicColloquiumActions";
 import { useBoardCombatActions } from "./hooks/useBoardCombatActions";
 import { useMultiverseActions } from "./hooks/useMultiverseActions";
@@ -54,6 +82,31 @@ import type {
 
 export default function App() {
 	const canvasMountRef = useRef<HTMLDivElement | null>(null);
+
+	// Top-level game shell flow: 3D Company Intro -> Main Menu -> Active Match
+	const [appScreen, setAppScreen] = useState<"INTRO" | "MENU" | "PLAYING">(
+		() => {
+			if (typeof window !== "undefined") {
+				const params = new URLSearchParams(window.location.search);
+				if (params.get("autostart") === "1") return "PLAYING";
+			}
+			return "INTRO";
+		},
+	);
+	const [paused, setPaused] = useState<boolean>(false);
+	const menuOrbitActiveRef = useRef<boolean>(appScreen === "MENU");
+	const introActiveRef = useRef<boolean>(appScreen === "INTRO");
+
+	// Hidden QA Scenario Console (unlocked only via secret cheat code)
+	const cheatBufferRef = useRef(createCheatBuffer());
+	const [cheatUnlocked, setCheatUnlocked] = useState<boolean>(false);
+	const [cheatDrawerOpen, setCheatDrawerOpen] = useState<boolean>(false);
+	const [cheatToast, setCheatToast] = useState<string | null>(null);
+
+	// Bite-size interactive Tutorial Mode state (progress saved in localStorage)
+	const [tutorialState, setTutorialState] = useState<TutorialState>(() =>
+		createTutorialState(loadCompletedTutorialLessons(), false),
+	);
 
 	// React UI state synchronized with mutable engine ref
 	const [phase, setPhase] = useState<GamePhase>("CHESS_VIEW");
@@ -131,10 +184,9 @@ export default function App() {
 		{
 			id: "init",
 			turnNumber: 1,
-			summary:
-				"Multiverse Nexus, 4D Hypercube & Subterranean Realms Initialized",
+			summary: "Solaris Order vs. Obsidian Dominion",
 			detail:
-				"4 Parallel Realities active! Enter Timeline Ω-1 to assassinate the exposed Obsidian Queen and converge her death back into Prime Reality!",
+				"Select a Solaris warrior to command the 4D board. Every capture transitions into a real-time 3D duel.",
 			wasUpset: false,
 			winnerFaction: "w",
 		},
@@ -638,6 +690,15 @@ export default function App() {
 		handleSelect4DSlice,
 	});
 
+	const emitTutorialEvent = useCallback((event: TutorialEventType) => {
+		setTutorialState((prev) => evaluateTutorialEvent(prev, event));
+	}, []);
+
+	const handleTogglePause = useCallback(() => {
+		if (appScreen !== "PLAYING") return;
+		setPaused((prev) => !prev);
+	}, [appScreen]);
+
 	useWebGLGameLoop({
 		canvasMountRef,
 		simRef,
@@ -710,9 +771,80 @@ export default function App() {
 		handleAttendScheduledMeetingInRoom,
 		handleConcludePublicationAndRestorePieces,
 		handleBeginRealityShatter,
+		onTogglePause: handleTogglePause,
+		onTutorialEvent: emitTutorialEvent,
+		menuOrbitActiveRef,
+		introActiveRef,
 	});
 
+	// Sync menu orbit ref, intro active ref & document.body.dataset.state for crisp shell state & testability
 	useEffect(() => {
+		menuOrbitActiveRef.current = appScreen === "MENU";
+		introActiveRef.current = appScreen === "INTRO";
+		const stateLabel =
+			appScreen === "INTRO"
+				? "intro"
+				: appScreen === "MENU"
+					? "title"
+					: warVictor
+						? "gameover"
+						: paused
+							? "paused"
+							: "playing";
+		document.body.dataset.state = stateLabel;
+	}, [appScreen, paused, warVictor]);
+
+	// Persist completed tutorial lessons
+	useEffect(() => {
+		saveCompletedTutorialLessons(tutorialState.completedLessonIds);
+	}, [tutorialState.completedLessonIds]);
+
+	// Secret cheat code detector (Konami code or typing "apemachine") + Menu Enter-to-Start
+	useEffect(() => {
+		let toastTimer: number | null = null;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (isEditableTarget(e.target)) return;
+
+			if (
+				appScreen === "MENU" &&
+				!codexOpen &&
+				(e.key === "Enter" || e.key === " ")
+			) {
+				e.preventDefault();
+				setAppScreen("PLAYING");
+				return;
+			}
+
+			const { nextState, triggered } = pushCheatKey(cheatBufferRef.current, {
+				key: e.key,
+				code: e.code,
+			});
+			cheatBufferRef.current = nextState;
+			if (triggered) {
+				setCheatUnlocked(nextState.unlocked);
+				setCheatDrawerOpen(nextState.unlocked);
+				if (nextState.unlocked && appScreen !== "PLAYING") {
+					setAppScreen("PLAYING");
+				}
+				soundEngine.playCheatUnlock();
+				setCheatToast(
+					nextState.unlocked
+						? "Scenario Sandbox Unlocked"
+						: "Scenario Sandbox Locked",
+				);
+				if (toastTimer) window.clearTimeout(toastTimer);
+				toastTimer = window.setTimeout(() => setCheatToast(null), 2600);
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => {
+			window.removeEventListener("keydown", onKeyDown);
+			if (toastTimer) window.clearTimeout(toastTimer);
+		};
+	}, [appScreen, codexOpen]);
+
+	useEffect(() => {
+		if (appScreen !== "PLAYING") return;
 		if (phase === "ACADEMIC_SIMULATOR") {
 			soundEngine.setMusicMood("ACADEMIC_OFFICE");
 		} else if (
@@ -732,7 +864,7 @@ export default function App() {
 		} else {
 			soundEngine.setMusicMood("CHESS");
 		}
-	}, [phase, multiverseState.activeTimelineId]);
+	}, [appScreen, phase, multiverseState.activeTimelineId]);
 
 	const toggleMute = () => {
 		const next = !muted;
@@ -740,27 +872,171 @@ export default function App() {
 		setMuted(next);
 	};
 
+	const handleSelect4DSliceTracked = useCallback(
+		(newW: number, newZ: number, alsoSetView?: boolean) => {
+			handleSelect4DSlice(newW, newZ, alsoSetView);
+			if (newW !== 0 || newZ !== 0) {
+				emitTutorialEvent("SLICE_SHIFTED");
+			}
+		},
+		[handleSelect4DSlice, emitTutorialEvent],
+	);
+
+	const handleOpenMultiverseTracked = useCallback(() => {
+		setMultiverseModalOpen(true);
+		emitTutorialEvent("MULTIVERSE_OPENED");
+	}, [emitTutorialEvent]);
+
+	const handleSwitchTimelineTracked = useCallback(
+		(timelineId: string) => {
+			handleSwitchTimeline(timelineId);
+			if (timelineId !== "TL-PRIME") {
+				emitTutorialEvent("TIMELINE_SWITCHED");
+			}
+		},
+		[handleSwitchTimeline, emitTutorialEvent],
+	);
+
+	const handleExecuteChessMoveTracked = useCallback(
+		(piece: ChessPiece, move: MoveOption) => {
+			executeChessMove(piece, move);
+			emitTutorialEvent("PIECE_MOVED");
+			if (move.dimensionType === "REALM_GATEWAY_DESCENT") {
+				emitTutorialEvent("REALM_ENTERED");
+			} else if (move.targetPiece) {
+				emitTutorialEvent("DUEL_STARTED");
+			}
+		},
+		[executeChessMove, emitTutorialEvent],
+	);
+
+	const handleSynodTransposeTracked = useCallback(
+		(timelineId: string) => {
+			handleSynodTranspose(timelineId);
+			emitTutorialEvent("SYNOD_USED");
+		},
+		[handleSynodTranspose, emitTutorialEvent],
+	);
+
+	const handleTutorialAction = useCallback(
+		(actionId: TutorialActionId) => {
+			switch (actionId) {
+				case "STAGE_SPARRING_DUEL": {
+					handleLaunchExhibitionDuel("n", "n");
+					emitTutorialEvent("DUEL_STARTED");
+					break;
+				}
+				case "SHIFT_TO_ANA_SLICE": {
+					handleSelect4DSlice(1, 0, true);
+					emitTutorialEvent("SLICE_SHIFTED");
+					break;
+				}
+				case "OPEN_MULTIVERSE": {
+					setMultiverseModalOpen(true);
+					emitTutorialEvent("MULTIVERSE_OPENED");
+					break;
+				}
+				case "STAGE_GATEWAY_DESCENT": {
+					handleTriggerRealmShowcase();
+					emitTutorialEvent("REALM_ENTERED");
+					break;
+				}
+				case "SELECT_PAWN_FOR_SYNOD": {
+					const sim = simRef.current;
+					const pawn = sim.pieces.find(
+						(p) => p.faction === "w" && p.type === "p" && !p.inRealm,
+					);
+					if (pawn) {
+						sim.selectedPieceId = pawn.id;
+						sim.validMoves = getValidMovesForPiece(
+							pawn,
+							sim.pieces,
+							sim.targetMoveW,
+							sim.targetMoveZ,
+						);
+						setSelectedPiece(pawn);
+						syncBoardHighlights();
+						emitTutorialEvent("PIECE_SELECTED");
+					}
+					break;
+				}
+			}
+		},
+		[
+			handleLaunchExhibitionDuel,
+			handleSelect4DSlice,
+			handleTriggerRealmShowcase,
+			syncBoardHighlights,
+			emitTutorialEvent,
+		],
+	);
+
+	const getUniPlayerPos = useCallback(
+		() => ({
+			x: simRef.current.uniPlayer.worldX,
+			z: simRef.current.uniPlayer.worldZ,
+			yaw: simRef.current.uniPlayer.yaw,
+		}),
+		[],
+	);
+
+	const isPlaying = appScreen === "PLAYING";
+
 	return (
 		<div className="relative h-screen w-screen overflow-hidden bg-[#07090E] text-slate-100 select-none">
-			{/* 1. Strict 3-Zone Top Navigation Bar Contract (Hidden when the Chess Universe has dissolved into the University of Greater Andromeda!) */}
-			{phase !== "ACADEMIC_SIMULATOR" && (
+			{/* 0A. Animated 3D Studio Intro Sequence ("The Ape Machine") */}
+			{appScreen === "INTRO" && (
+				<StudioIntroOverlay onComplete={() => setAppScreen("MENU")} />
+			)}
+
+			{/* 0B. Main Game Menu over Live 3D Orbiting Chessboard */}
+			{appScreen === "MENU" && (
+				<GameMenuOverlay
+					completedTutorialCount={tutorialState.completedLessonIds.length}
+					muted={muted}
+					onStartMatch={() => {
+						setPaused(false);
+						setAppScreen("PLAYING");
+					}}
+					onStartTutorial={() => {
+						setPaused(false);
+						setTutorialState((prev) => startTutorial(prev, 0));
+						setAppScreen("PLAYING");
+					}}
+					onOpenCodex={() => setCodexOpen(true)}
+					onToggleMute={toggleMute}
+					onReplayIntro={() => setAppScreen("INTRO")}
+				/>
+			)}
+
+			{/* 1. Clean Top Game Header (Hidden on Intro, Menu, and Academic Simulator) */}
+			{isPlaying && phase !== "ACADEMIC_SIMULATOR" && (
 				<GameTopHeader
 					multiverseState={multiverseState}
 					cameraPreset={cameraPreset}
-					onOpenMultiverse={() => setMultiverseModalOpen(true)}
+					muted={muted}
+					tutorialActive={tutorialState.active}
+					cheatUnlocked={cheatUnlocked}
+					onOpenPauseMenu={() => setPaused(true)}
+					onToggleTutorial={() =>
+						setTutorialState((prev) =>
+							prev.active ? exitTutorial(prev) : startTutorial(prev, prev.lessonIndex),
+						)
+					}
+					onOpenMultiverse={handleOpenMultiverseTracked}
 					onToggleWatchCamera={() =>
 						handleSelectCameraPreset(
 							cameraPreset === "pocket_watch" ? "white_orbit" : "pocket_watch",
 						)
 					}
-					onGuidedAssassination={handleTriggerGuidedAssassinationDemo}
-					onRealmShowcase={() => handleTriggerRealmShowcase()}
 					onOpenCodex={() => setCodexOpen(true)}
+					onToggleMute={toggleMute}
+					onOpenCheatDrawer={() => setCheatDrawerOpen(true)}
 				/>
 			)}
 
-			{/* Director's Auto-Play Showcase Banner (Visible across Chess & Combat when Auto-Play Demo is active) */}
-			{autoPlayDemo && (
+			{/* Director's Auto-Play Showcase Banner (Only visible if triggered from unlocked sandbox) */}
+			{isPlaying && autoPlayDemo && (
 				<AutoPlayDemoBanner
 					demoDirectorStage={demoDirectorStage}
 					onTakeControl={handleToggleAutoPlayDemo}
@@ -768,7 +1044,8 @@ export default function App() {
 			)}
 
 			{/* Dramatic Reality Convergence / Causal Collapse Cinematic Overlay */}
-			{phase === "CAUSAL_COLLAPSE" &&
+			{isPlaying &&
+				phase === "CAUSAL_COLLAPSE" &&
 				activeCollapseBanner &&
 				activeCollapseBanner.length > 0 && (
 					<CausalCollapseOverlay items={activeCollapseBanner} />
@@ -777,15 +1054,16 @@ export default function App() {
 			{/* 2. Isolated 3D WebGL Viewport Container */}
 			<div
 				ref={canvasMountRef}
+				data-testid="webgl-viewport"
 				className={`absolute inset-0 z-0 w-full ${
-					phase === "ACADEMIC_SIMULATOR"
+					!isPlaying || phase === "ACADEMIC_SIMULATOR"
 						? "top-0 h-screen"
 						: "top-13.25 h-[calc(100vh-53px)] cursor-grab active:cursor-grabbing"
 				}`}
 			/>
 
 			{/* 3. Whisper-Quiet Story Chronicle & Multiverse Reality Switcher Strip (during CHESS_VIEW) */}
-			{phase === "CHESS_VIEW" && (
+			{isPlaying && phase === "CHESS_VIEW" && (
 				<ChessViewChronicleStrip
 					timelineBranchLabel={timelineBranchLabel}
 					turnNumber={turnNumber}
@@ -793,8 +1071,8 @@ export default function App() {
 					activeSliceW={activeSliceW}
 					activeSliceZ={activeSliceZ}
 					turnFaction={turnFaction}
-					onOpenMultiverse={() => setMultiverseModalOpen(true)}
-					onSwitchTimeline={handleSwitchTimeline}
+					onOpenMultiverse={handleOpenMultiverseTracked}
+					onSwitchTimeline={handleSwitchTimelineTracked}
 					onHoverTimelineOnWatch={handleHoverTimelineOnWatch}
 					watchShowcaseStep={watchShowcaseStep}
 					onAdvanceWatchShowcase={handleAdvanceWatchShowcase}
@@ -803,101 +1081,126 @@ export default function App() {
 					canRewindTimeline={canRewindTimeline}
 					onChronoRewind={handleChronoRewind}
 					unseenThreats={unseenThreats}
-					onSelect4DSlice={handleSelect4DSlice}
+					onSelect4DSlice={handleSelect4DSliceTracked}
 					selectedPiece={selectedPiece}
 					academicColloquium={academicColloquium}
 					pieces={simRef.current.pieces}
 					validMoves={simRef.current.validMoves}
 					onEntangleSelectedPiece={handleEntangleSelectedPiece}
 					onCheckmateYesterdayShowcase={handleCheckmateYesterdayShowcase}
-					onSynodTranspose={handleSynodTranspose}
+					onSynodTranspose={handleSynodTransposeTracked}
 					onAscendToPocketWatchDuel={handleAscendToPocketWatchDuel}
-					onExecuteChessMove={executeChessMove}
+					onExecuteChessMove={handleExecuteChessMoveTracked}
 					targetMoveW={targetMoveW}
 					targetMoveZ={targetMoveZ}
 					hoveredCaptureMove={hoveredCaptureMove}
 				/>
 			)}
 
-			{/* 3B. Standalone University of Greater Andromeda Playable Week & 6-Year Academic Life Simulator */}
-			{phase === "ACADEMIC_SIMULATOR" && academicColloquium?.active && (
-				<AcademicColloquiumOverlay
-					colloquium={academicColloquium}
-					onEnterUniversityOffice={handleEnterUniversityOffice}
-					onWalkToRoom={handleWalkToRoom}
-					onSetDrawerTab={handleSetDrawerTab}
-					onSelectEmail={handleSelectAcademicEmail}
-					onKickCoffeeMachine={handleKickCoffeeMachine}
-					onJoinOrLeaveCafeteriaQueue={handleJoinOrLeaveCafeteriaQueue}
-					onDropOffShirtAtCleaner={handleDropOffShirtAtCleaner}
-					onPickUpCleanedShirt={handlePickUpCleanedShirt}
-					onBuyNewShirtAtHaberdashery={handleBuyNewShirtAtHaberdashery}
-					onBuyTobyCroissant={handleBuyTobyCroissant}
-					onDismissAnniversaryArrival={handleDismissAnniversaryArrival}
-					onCommuteHomeForSpareShirt={handleCommuteHomeForSpareShirt}
-					onToggleDriveCar={handleToggleDriveCar}
-					onOpenTransitModal={handleOpenTransitModal}
-					onCloseTransitModal={handleCloseTransitModal}
-					onBoardTransitToStation={handleBoardTransitToStation}
-					onAttendScheduledMeetingInRoom={handleAttendScheduledMeetingInRoom}
-					onTalkToNpcInRoom={handleTalkToNpcInRoom}
-					onCommitBoundaryCoefficient={handleCommitBoundaryCoefficient}
-					onCommitJacobianEntry={handleCommitJacobianEntry}
-					onCommitTangle={handleCommitTangle}
-					onRunChiralLabExperiment={handleRunChiralLabExperiment}
-					onToggleRookCitations={handleToggleRookCitations}
-					onAdjustChshAngles={handleAdjustChshAngles}
-					onToggleGrantLineItem={handleToggleGrantLineItem}
-					onSubmitGrantBudgetProposal={handleSubmitGrantBudgetProposal}
-					onPayMonthlyMortgage={handlePayMonthlyMortgage}
-					onAttemptIllegalDepartmentalReimbursement={
-						handleAttemptIllegalDepartmentalReimbursement
-					}
-					onVancePhoneConsult={handleVancePhoneConsult}
-					onVanceReviewEmail={handleVanceReviewEmail}
-					onAssignMaritalAsset={handleAssignMaritalAsset}
-					onAcceptSettlementWorksheet={handleAcceptSettlementWorksheet}
-					onAttendSettlementDeposition={handleAttendSettlementDeposition}
-					onConfirmDepositionEpiphany={handleConfirmDepositionEpiphany}
-					onEatHotPlateSoup={handleEatHotPlateSoup}
-					onAdvanceTimeMinutes={handleAdvanceTimeMinutes}
-					onSleepUntilNextMorning={handleSleepUntilNextMorning}
-					onSubmitToJournalOfTransfiniteCausality={
-						handleSubmitToJournalOfTransfiniteCausality
-					}
-					onSellEquipmentForPerseusFee={handleSellEquipmentForPerseusFee}
-					onOpenAcceptanceLetter={handleOpenAcceptanceLetter}
-					onClosePerseusOffer={handleClosePerseusOffer}
-					onOpenPerseusOffer={handleOpenPerseusOffer}
-					onBeginRealityShatter={handleBeginRealityShatter}
-					onConcludePublicationAndRestorePieces={
-						handleConcludePublicationAndRestorePieces
-					}
-					uniFirstPerson={uniFirstPerson}
-					freeMouseLook={freeMouseLook}
-					onToggleUniFirstPerson={() => {
-						const nextFp = !simRef.current.mouseLook.uniFirstPerson;
-						simRef.current.mouseLook.uniFirstPerson = nextFp;
-						if (!nextFp && simRef.current.mouseLook.uniCamDistance < 1.8) {
-							simRef.current.mouseLook.uniCamDistance = 5.6;
+			{/* 3A. Byte-Size Interactive Tutorial HUD */}
+			{isPlaying &&
+				tutorialState.active &&
+				phase !== "ACADEMIC_SIMULATOR" && (
+					<TutorialOverlay
+						tutorial={tutorialState}
+						onSelectLesson={(idx) =>
+							setTutorialState((prev) => startTutorial(prev, idx))
 						}
-						setUniFirstPerson(nextFp);
-					}}
-					onToggleFreeMouseLook={() => {
-						const nextFree = !simRef.current.mouseLook.freeLookActive;
-						simRef.current.mouseLook.freeLookActive = nextFree;
-						setFreeMouseLook(nextFree);
-					}}
-					onResetUniCamera={() => {
-						simRef.current.mouseLook.uniCamYaw = 0;
-						simRef.current.mouseLook.uniCamPitch = 0.42;
-						simRef.current.mouseLook.uniCamDistance = 6.2;
-					}}
-				/>
-			)}
+						onNextStep={() =>
+							setTutorialState((prev) => advanceTutorialStep(prev))
+						}
+						onPrevStep={() =>
+							setTutorialState((prev) => previousTutorialStep(prev))
+						}
+						onTriggerAction={handleTutorialAction}
+						onExitTutorial={() =>
+							setTutorialState((prev) => exitTutorial(prev))
+						}
+					/>
+				)}
+
+			{/* 3B. Standalone University of Greater Andromeda Playable Week & 6-Year Academic Life Simulator */}
+			{isPlaying &&
+				phase === "ACADEMIC_SIMULATOR" &&
+				academicColloquium?.active && (
+					<AcademicColloquiumOverlay
+						colloquium={academicColloquium}
+						onEnterUniversityOffice={handleEnterUniversityOffice}
+						onWalkToRoom={handleWalkToRoom}
+						onSetDrawerTab={handleSetDrawerTab}
+						onSelectEmail={handleSelectAcademicEmail}
+						onKickCoffeeMachine={handleKickCoffeeMachine}
+						onJoinOrLeaveCafeteriaQueue={handleJoinOrLeaveCafeteriaQueue}
+						onDropOffShirtAtCleaner={handleDropOffShirtAtCleaner}
+						onPickUpCleanedShirt={handlePickUpCleanedShirt}
+						onBuyNewShirtAtHaberdashery={handleBuyNewShirtAtHaberdashery}
+						onBuyTobyCroissant={handleBuyTobyCroissant}
+						onDismissAnniversaryArrival={handleDismissAnniversaryArrival}
+						onCommuteHomeForSpareShirt={handleCommuteHomeForSpareShirt}
+						onToggleDriveCar={handleToggleDriveCar}
+						onOpenTransitModal={handleOpenTransitModal}
+						onCloseTransitModal={handleCloseTransitModal}
+						onBoardTransitToStation={handleBoardTransitToStation}
+						onAttendScheduledMeetingInRoom={handleAttendScheduledMeetingInRoom}
+						onTalkToNpcInRoom={handleTalkToNpcInRoom}
+						onCommitBoundaryCoefficient={handleCommitBoundaryCoefficient}
+						onCommitJacobianEntry={handleCommitJacobianEntry}
+						onCommitTangle={handleCommitTangle}
+						onRunChiralLabExperiment={handleRunChiralLabExperiment}
+						onToggleRookCitations={handleToggleRookCitations}
+						onAdjustChshAngles={handleAdjustChshAngles}
+						onToggleGrantLineItem={handleToggleGrantLineItem}
+						onSubmitGrantBudgetProposal={handleSubmitGrantBudgetProposal}
+						onPayMonthlyMortgage={handlePayMonthlyMortgage}
+						onAttemptIllegalDepartmentalReimbursement={
+							handleAttemptIllegalDepartmentalReimbursement
+						}
+						onVancePhoneConsult={handleVancePhoneConsult}
+						onVanceReviewEmail={handleVanceReviewEmail}
+						onAssignMaritalAsset={handleAssignMaritalAsset}
+						onAcceptSettlementWorksheet={handleAcceptSettlementWorksheet}
+						onAttendSettlementDeposition={handleAttendSettlementDeposition}
+						onConfirmDepositionEpiphany={handleConfirmDepositionEpiphany}
+						onEatHotPlateSoup={handleEatHotPlateSoup}
+						onAdvanceTimeMinutes={handleAdvanceTimeMinutes}
+						onSleepUntilNextMorning={handleSleepUntilNextMorning}
+						onSubmitToJournalOfTransfiniteCausality={
+							handleSubmitToJournalOfTransfiniteCausality
+						}
+						onSellEquipmentForPerseusFee={handleSellEquipmentForPerseusFee}
+						onOpenAcceptanceLetter={handleOpenAcceptanceLetter}
+						onClosePerseusOffer={handleClosePerseusOffer}
+						onOpenPerseusOffer={handleOpenPerseusOffer}
+						onBeginRealityShatter={handleBeginRealityShatter}
+						onConcludePublicationAndRestorePieces={
+							handleConcludePublicationAndRestorePieces
+						}
+						uniFirstPerson={uniFirstPerson}
+						freeMouseLook={freeMouseLook}
+						onToggleUniFirstPerson={() => {
+							const nextFp = !simRef.current.mouseLook.uniFirstPerson;
+							simRef.current.mouseLook.uniFirstPerson = nextFp;
+							if (!nextFp && simRef.current.mouseLook.uniCamDistance < 1.8) {
+								simRef.current.mouseLook.uniCamDistance = 5.6;
+							}
+							setUniFirstPerson(nextFp);
+						}}
+						onToggleFreeMouseLook={() => {
+							const nextFree = !simRef.current.mouseLook.freeLookActive;
+							simRef.current.mouseLook.freeLookActive = nextFree;
+							setFreeMouseLook(nextFree);
+						}}
+						onResetUniCamera={() => {
+							simRef.current.mouseLook.uniCamYaw = 0;
+							simRef.current.mouseLook.uniCamPitch = 0.42;
+							simRef.current.mouseLook.uniCamDistance = 6.2;
+						}}
+						getPlayerPos={getUniPlayerPos}
+					/>
+				)}
 
 			{/* 4. Campaign Victory Modal (Regicide) */}
-			{warVictor && (
+			{isPlaying && warVictor && (
 				<WarVictoryModal
 					warVictor={warVictor}
 					onReset={handleResetGame}
@@ -905,64 +1208,57 @@ export default function App() {
 				/>
 			)}
 
-			{/* 5. Diegetic Story-Driven Combat Overlay (Lower-third letterbox inscriptions & Visor Rim) */}
-			<CombatHudOverlay
-				phase={phase}
-				attacker={hudAttacker}
-				defender={hudDefender}
-				fightTimer={fightTimer}
-				duelSquareName={duelSquareName}
-				introShotIndex={introShotIndex}
-				combatCameraMode={combatCameraMode}
-				onToggleCombatCameraMode={handleToggleCombatCameraMode}
-				callouts={callouts}
-				dockCollapsed={dockCollapsed}
-				onToggleDock={() => setDockCollapsed((p) => !p)}
-				onPlayerInput={handlePlayerCombatInput}
-				onSelectSupporter={handleSelectSupporter}
-				onTriggerIntervention={handleTriggerIntervention}
-				koNarrative={koBanner}
-			/>
+			{/* 5. Diegetic Story-Driven Combat Overlay */}
+			{isPlaying && (
+				<CombatHudOverlay
+					phase={phase}
+					attacker={hudAttacker}
+					defender={hudDefender}
+					fightTimer={fightTimer}
+					duelSquareName={duelSquareName}
+					introShotIndex={introShotIndex}
+					combatCameraMode={combatCameraMode}
+					onToggleCombatCameraMode={handleToggleCombatCameraMode}
+					callouts={callouts}
+					dockCollapsed={dockCollapsed}
+					onToggleDock={() => setDockCollapsed((p) => !p)}
+					onPlayerInput={handlePlayerCombatInput}
+					onSelectSupporter={handleSelectSupporter}
+					onTriggerIntervention={handleTriggerIntervention}
+					koNarrative={koBanner}
+				/>
+			)}
 
-			{/* 6. Subterranean Impossible Realms Diegetic Overlay (During REALM_DESCENT, REALM_EXPLORATION & REALM_ASCENT) */}
-			<RealmHudOverlay
-				phase={phase}
-				activeRealmId={activeRealmId}
-				traveler={realmTraveler}
-				allPieces={simRef.current.pieces}
-				isParityInverted={realmParityInverted}
-				crucibleAnvilClaimed={realmCrucibleClaimed}
-				nearbyPortal={nearbyPortal}
-				nearbyPortalEval={nearbyPortalEval}
-				statusBanner={realmStatusBanner}
-				onTraversePortal={handleTraverseRealmPortal}
-				onSteerTowardPortal={handleSteerTowardPortal}
-				onRealmAction={handleRealmAction}
-			/>
+			{/* 6. Subterranean Impossible Realms Diegetic Overlay */}
+			{isPlaying && (
+				<RealmHudOverlay
+					phase={phase}
+					activeRealmId={activeRealmId}
+					traveler={realmTraveler}
+					allPieces={simRef.current.pieces}
+					isParityInverted={realmParityInverted}
+					crucibleAnvilClaimed={realmCrucibleClaimed}
+					nearbyPortal={nearbyPortal}
+					nearbyPortalEval={nearbyPortalEval}
+					statusBanner={realmStatusBanner}
+					onTraversePortal={handleTraverseRealmPortal}
+					onSteerTowardPortal={handleSteerTowardPortal}
+					onRealmAction={handleRealmAction}
+				/>
+			)}
 
-			{/* 7. Unified Collapsible Bottom Control Dock (during CHESS_VIEW) */}
-			{phase === "CHESS_VIEW" && (
+			{/* 7. Clean Tactical Bottom Control Dock (during CHESS_VIEW) */}
+			{isPlaying && phase === "CHESS_VIEW" && (
 				<ChessBottomControlDock
 					dockCollapsed={dockCollapsed}
 					onToggleDock={() => setDockCollapsed((prev) => !prev)}
-					autoPlayDemo={autoPlayDemo}
-					academicColloquium={academicColloquium}
-					pieces={simRef.current.pieces}
 					cameraPreset={cameraPreset}
 					activeSliceW={activeSliceW}
 					activeSliceZ={activeSliceZ}
 					battleLogs={battleLogs}
 					muted={muted}
-					onToggleAutoPlayDemo={handleToggleAutoPlayDemo}
-					onOpenMultiverse={() => setMultiverseModalOpen(true)}
-					onTriggerGuidedAssassinationDemo={
-						handleTriggerGuidedAssassinationDemo
-					}
-					onTriggerRealmShowcase={() => handleTriggerRealmShowcase()}
-					onAscendToPocketWatchDuel={() => handleAscendToPocketWatchDuel()}
-					onCheckmateYesterdayShowcase={handleCheckmateYesterdayShowcase}
-					onTrigger4DHyperScenario={handleTrigger4DHyperScenario}
-					onSelect4DSlice={handleSelect4DSlice}
+					onOpenMultiverse={handleOpenMultiverseTracked}
+					onSelect4DSlice={handleSelect4DSliceTracked}
 					onSelectCameraPreset={handleSelectCameraPreset}
 					onToggleMute={toggleMute}
 					onResetGame={handleResetGame}
@@ -973,7 +1269,11 @@ export default function App() {
 			<CodexModal
 				isOpen={codexOpen}
 				onClose={() => setCodexOpen(false)}
-				onLaunchExhibitionDuel={handleLaunchExhibitionDuel}
+				onLaunchExhibitionDuel={(atk, def) => {
+					setAppScreen("PLAYING");
+					setPaused(false);
+					handleLaunchExhibitionDuel(atk, def);
+				}}
 			/>
 
 			{/* 9. Multiversal Causal Nexus, Lineage Inspector & Reality Convergence Modal */}
@@ -983,13 +1283,71 @@ export default function App() {
 				selectedPiece={selectedPiece}
 				isOpen={multiverseModalOpen}
 				onClose={() => setMultiverseModalOpen(false)}
-				onSwitchTimeline={handleSwitchTimeline}
+				onSwitchTimeline={handleSwitchTimelineTracked}
 				onForkTimeline={handleForkTimeline}
 				onDeployPieceToTimeline={handleDeployPieceToTimeline}
 				onTriggerConvergence={handleTriggerConvergence}
 				onTriggerGuidedAssassinationDemo={handleTriggerGuidedAssassinationDemo}
 				onRewindLastAssassination={handleRewindLastAssassination}
+				cheatUnlocked={cheatUnlocked}
 			/>
+
+			{/* 10. Pause Menu Overlay */}
+			{isPlaying && paused && (
+				<PauseMenuOverlay
+					muted={muted}
+					onResume={() => setPaused(false)}
+					onStartTutorial={() => {
+						setPaused(false);
+						setTutorialState((prev) => startTutorial(prev, 0));
+					}}
+					onOpenCodex={() => {
+						setPaused(false);
+						setCodexOpen(true);
+					}}
+					onToggleMute={toggleMute}
+					onRestartMatch={() => {
+						setPaused(false);
+						handleResetGame();
+					}}
+					onReturnToMainMenu={() => {
+						setPaused(false);
+						setTutorialState((prev) => exitTutorial(prev));
+						setAppScreen("MENU");
+					}}
+				/>
+			)}
+
+			{/* 11. Secret Developer Scenario Console (Only unlocked via cheat code) */}
+			{cheatUnlocked && (
+				<CheatDrawerModal
+					isOpen={cheatDrawerOpen}
+					autoPlayDemo={autoPlayDemo}
+					watchShowcaseStep={watchShowcaseStep}
+					onClose={() => setCheatDrawerOpen(false)}
+					onLockConsole={() => {
+						cheatBufferRef.current = createCheatBuffer();
+						setCheatUnlocked(false);
+						setCheatDrawerOpen(false);
+					}}
+					onToggleAutoPlayDemo={handleToggleAutoPlayDemo}
+					onTriggerGuidedAssassinationDemo={
+						handleTriggerGuidedAssassinationDemo
+					}
+					onTriggerRealmShowcase={() => handleTriggerRealmShowcase()}
+					onAscendToPocketWatchDuel={() => handleAscendToPocketWatchDuel()}
+					onCheckmateYesterdayShowcase={handleCheckmateYesterdayShowcase}
+					onTrigger4DHyperScenario={handleTrigger4DHyperScenario}
+					onAdvanceWatchShowcase={handleAdvanceWatchShowcase}
+				/>
+			)}
+
+			{/* Discreet secret unlock toast */}
+			{cheatToast && (
+				<div className="pointer-events-none fixed top-16 right-5 z-50 px-3.5 py-2 rounded-lg bg-[#0B101C] border border-amber-400/60 text-amber-200 font-mono text-xs shadow-2xl">
+					{cheatToast}
+				</div>
+			)}
 		</div>
 	);
 }

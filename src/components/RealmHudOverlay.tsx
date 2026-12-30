@@ -68,7 +68,7 @@ export const RealmHudOverlay: React.FC<RealmHudOverlayProps> = ({
 		<div className="pointer-events-none fixed inset-0 top-13.25 z-20 flex flex-col justify-between p-5 select-none">
 			{/* Top Story & Coordinate Transformation Header */}
 			<div className="flex flex-wrap items-start justify-between gap-4">
-				<div className="pointer-events-auto bg-[#070910]/85 border-l-2 border-amber-400 pl-4 pr-5 py-3 rounded-r-xl shadow-2xl max-w-lg backdrop-blur-sm">
+				<div className="pointer-events-auto bg-[#070910]/94 border-l-2 border-amber-400 pl-4 pr-5 py-3 rounded-r-xl shadow-2xl max-w-lg">
 					<div className="flex items-center gap-2 text-[10px] font-mono tracking-[0.2em] text-amber-300 uppercase">
 						<Orbit className="w-3.5 h-3.5 text-amber-400" />
 						<span>
@@ -116,7 +116,7 @@ export const RealmHudOverlay: React.FC<RealmHudOverlayProps> = ({
 
 				{/* Connected Portals & Live Board Exit Status Compass */}
 				{traveler && phase === "REALM_EXPLORATION" && (
-					<div className="pointer-events-auto bg-[#070910]/85 border border-slate-800/90 rounded-xl p-3.5 shadow-2xl w-80 backdrop-blur-sm">
+					<div className="pointer-events-auto bg-[#070910]/94 border border-slate-800/90 rounded-xl p-3.5 shadow-2xl w-80">
 						<div className="flex items-center justify-between text-[10px] font-mono tracking-wider text-slate-400 uppercase mb-2">
 							<span className="flex items-center gap-1.5 text-amber-300 font-semibold">
 								<Compass className="w-3.5 h-3.5" />
@@ -292,7 +292,7 @@ export const RealmHudOverlay: React.FC<RealmHudOverlayProps> = ({
 
 			{/* Bottom Diegetic Warrior Condition & 3rd-Person Navigation Controls */}
 			{traveler && spec && (
-				<div className="pointer-events-auto flex flex-wrap items-center justify-between gap-4 bg-[#070910]/90 border border-slate-800/90 rounded-xl px-5 py-3 shadow-2xl backdrop-blur-sm">
+				<div className="pointer-events-auto flex flex-wrap items-center justify-between gap-4 bg-[#070910]/95 border border-slate-800/90 rounded-xl px-5 py-3 shadow-2xl">
 					<div className="flex items-center gap-4">
 						<div>
 							<div className="text-[10px] font-mono text-amber-400 uppercase tracking-wider">
