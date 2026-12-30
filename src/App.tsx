@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { DRY_CLEANER_POS, PAWN_HOUSE_POS } from "./academic/cityLayout";
 import { soundEngine } from "./audio/soundEngine";
 import { AcademicColloquiumOverlay } from "./components/AcademicColloquiumOverlay";
 import { AutoPlayDemoBanner } from "./components/AutoPlayDemoBanner";
@@ -815,6 +816,12 @@ export default function App() {
 				return;
 			}
 
+			if (cheatBufferRef.current.unlocked && e.code === "Backquote") {
+				e.preventDefault();
+				setCheatDrawerOpen((prev) => !prev);
+				return;
+			}
+
 			const { nextState, triggered } = pushCheatKey(cheatBufferRef.current, {
 				key: e.key,
 				code: e.code,
@@ -1339,6 +1346,46 @@ export default function App() {
 					onCheckmateYesterdayShowcase={handleCheckmateYesterdayShowcase}
 					onTrigger4DHyperScenario={handleTrigger4DHyperScenario}
 					onAdvanceWatchShowcase={handleAdvanceWatchShowcase}
+					onTeleportAcademicLocation={(dest) => {
+						const sim = simRef.current;
+						if (sim.phase !== "ACADEMIC_SIMULATOR" || !sim.academicColloquium?.active) {
+							handleCheckmateYesterdayShowcase(false);
+						}
+						const col = sim.academicColloquium;
+						if (col) {
+							col.stage = "UNIVERSITY_SIMULATOR";
+							col.currentRoom = dest;
+						}
+						sim.uniCar.isDriving = false;
+						sim.uniCar.speed = 0;
+						sim.uniPlayer.targetX = null;
+						sim.uniPlayer.targetZ = null;
+						if (dest === "CAMPUS_QUAD") {
+							// Stand on Campus Quad looking north at the grand Georgian facade, slate roof & clocktower of Peano Hall
+							sim.uniPlayer.worldX = 0.0;
+							sim.uniPlayer.worldZ = 18.5;
+							sim.uniPlayer.yaw = Math.PI;
+							sim.mouseLook.uniCamYaw = 0.0;
+							sim.mouseLook.uniCamPitch = 0.14;
+							sim.mouseLook.uniCamDistance = 8.5;
+						} else if (dest === "PAWN_HOUSE") {
+							// Inside 742 Retrocausal Terrace Living Room framing the hearth, sofa, rug & open multi-room doorways
+							sim.uniPlayer.worldX = PAWN_HOUSE_POS.x - 5.0;
+							sim.uniPlayer.worldZ = PAWN_HOUSE_POS.z - 3.6;
+							sim.uniPlayer.yaw = -0.6;
+							sim.mouseLook.uniCamYaw = 0.72;
+							sim.mouseLook.uniCamPitch = 0.2;
+							sim.mouseLook.uniCamDistance = 3.6;
+						} else {
+							sim.uniPlayer.worldX = DRY_CLEANER_POS.x;
+							sim.uniPlayer.worldZ = DRY_CLEANER_POS.z - 7.5;
+							sim.uniPlayer.yaw = 0;
+							sim.mouseLook.uniCamYaw = Math.PI;
+							sim.mouseLook.uniCamPitch = 0.18;
+							sim.mouseLook.uniCamDistance = 6.5;
+						}
+						if (col) setAcademicColloquium({ ...col });
+					}}
 				/>
 			)}
 

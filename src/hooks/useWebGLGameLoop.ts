@@ -16,9 +16,14 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import {
 	CITY_WORLD_BOUNDS,
 	findNearestTramCurveT,
+	getIndoorCeilingHeight,
 	interpolateLoopParameter,
-	resolveCityBuildingCollision,
 } from "../academic/cityLayout";
+import {
+	computeCollisionSafeCameraPos,
+	getNextDoorwayWaypoint,
+	resolveAcademicCollision,
+} from "../academic/worldCollision";
 import {
 	clearPendingUniInteract,
 	DAY_NAMES_LIST,
@@ -301,7 +306,10 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 			navigator.webdriver || /HeadlessChrome/i.test(navigator.userAgent);
 
 		const scene = new THREE.Scene();
-		scene.background = new THREE.Color(0x07090e);
+		const _bgColorChess = new THREE.Color(0x07090e);
+		const _bgColorAcademic = new THREE.Color(0x131f36);
+		const sceneBgColor = _bgColorChess.clone();
+		scene.background = sceneBgColor;
 		const sceneFog = new THREE.FogExp2(0x07090e, 0.022);
 		scene.fog = sceneFog;
 
@@ -1208,15 +1216,18 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 			const elapsed = clock.getElapsedTime();
 			const nowMs = performance.now();
 
-			// Tune atmospheric fog density for the expansive open-world city vs the chessboard sanctuary
-			const targetFogDensity =
-				sim.phase === "ACADEMIC_SIMULATOR" ? 0.0036 : 0.022;
+			// Tune atmospheric sky & fog density for the expansive open-world city vs the chessboard sanctuary
+			const isAcademicWorld = sim.phase === "ACADEMIC_SIMULATOR";
+			const targetFogDensity = isAcademicWorld ? 0.0028 : 0.022;
 			sceneFog.density = THREE.MathUtils.damp(
 				sceneFog.density,
 				targetFogDensity,
 				4,
 				rawDelta,
 			);
+			const targetSky = isAcademicWorld ? _bgColorAcademic : _bgColorChess;
+			sceneBgColor.lerp(targetSky, 1 - Math.exp(-5 * rawDelta));
+			sceneFog.color.copy(sceneBgColor);
 
 			// Rotate & project the 4D Tesseract (8-cell Hypercube) in the sky!
 			update4DTesseractProjection(
@@ -1271,25 +1282,25 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 
 				keyLight.intensity = THREE.MathUtils.damp(
 					keyLight.intensity,
-					0.58,
+					1.18,
 					8,
 					rawDelta,
 				);
 				hemiLight.intensity = THREE.MathUtils.damp(
 					hemiLight.intensity,
-					0.62,
+					0.98,
 					8,
 					rawDelta,
 				);
 				rimLight.intensity = THREE.MathUtils.damp(
 					rimLight.intensity,
-					0.45,
+					0.65,
 					8,
 					rawDelta,
 				);
 				warmFill.intensity = THREE.MathUtils.damp(
 					warmFill.intensity,
-					0.24,
+					0.44,
 					8,
 					rawDelta,
 				);
@@ -1495,15 +1506,16 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 							const nextCarZ =
 								sim.uniCar.worldZ +
 								Math.cos(sim.uniCar.yaw) * sim.uniCar.speed * rawDelta;
-							const resolvedCar = resolveCityBuildingCollision(
+							const resolvedCar = resolveAcademicCollision(
 								nextCarX,
 								nextCarZ,
 								2.1,
+								true,
 							);
 							sim.uniCar.worldX = resolvedCar.x;
 							sim.uniCar.worldZ = resolvedCar.z;
 							if (resolvedCar.collided) {
-								sim.uniCar.speed *= 0.35;
+								sim.uniCar.speed *= 0.25;
 							}
 
 							up.worldX = sim.uniCar.worldX;
@@ -1561,12 +1573,27 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 								moveX = inputFwd * fwdX + inputRight * rightX;
 								moveZ = inputFwd * fwdZ + inputRight * rightZ;
 							} else if (up.targetX !== null && up.targetZ !== null) {
-								const dx = up.targetX - up.worldX;
-								const dz = up.targetZ - up.worldZ;
-								const dist = Math.hypot(dx, dz);
-								if (dist > 0.35) {
-									moveX = dx / dist;
-									moveZ = dz / dist;
+								const directDist = Math.hypot(
+									up.targetX - up.worldX,
+									up.targetZ - up.worldZ,
+								);
+								if (directDist > 0.38) {
+									// Route smoothly through interior/exterior doorways so walls never trap click-to-walk!
+									const doorWp = getNextDoorwayWaypoint(
+										up.worldX,
+										up.worldZ,
+										up.targetX,
+										up.targetZ,
+									);
+									const steerX = doorWp ? doorWp.x : up.targetX;
+									const steerZ = doorWp ? doorWp.z : up.targetZ;
+									const dx = steerX - up.worldX;
+									const dz = steerZ - up.worldZ;
+									const dist = Math.hypot(dx, dz);
+									if (dist > 0.08) {
+										moveX = dx / dist;
+										moveZ = dz / dist;
+									}
 								} else {
 									up.targetX = null;
 									up.targetZ = null;
@@ -1582,10 +1609,11 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 								moveX /= len;
 								moveZ /= len;
 								const walkSpeed = 6.2;
-								const resolvedWalk = resolveCityBuildingCollision(
+								const resolvedWalk = resolveAcademicCollision(
 									up.worldX + moveX * walkSpeed * rawDelta,
 									up.worldZ + moveZ * walkSpeed * rawDelta,
-									0.85,
+									0.42,
+									false,
 								);
 								up.worldX = resolvedWalk.x;
 								up.worldZ = resolvedWalk.z;
@@ -1750,25 +1778,85 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 					camera.position.lerp(_camTargetPos, 1 - Math.exp(-22 * rawDelta));
 					sim.currentLookAt.lerp(_camLookTarget, 1 - Math.exp(-26 * rawDelta));
 				} else {
-					const dist = ml.uniCamDistance;
-					const pitch = THREE.MathUtils.clamp(ml.uniCamPitch, -0.25, 1.22);
-					const horizDist = Math.cos(pitch) * dist;
-					const camHeight = Math.max(0.55, 1.38 + Math.sin(pitch) * dist);
+					const isIndoors = getIndoorCeilingHeight(up.worldX, up.worldZ) !== null;
+					const baseDist = sim.uniCar.isDriving
+						? ml.uniCamDistance + 2.4
+						: isIndoors
+							? Math.min(ml.uniCamDistance, 4.15)
+							: ml.uniCamDistance;
+					const pitch = THREE.MathUtils.clamp(
+						ml.uniCamPitch,
+						isIndoors ? -0.14 : -0.22,
+						isIndoors ? 0.52 : 1.15,
+					);
+					const pivotY = sim.uniCar.isDriving ? 1.75 : 1.48;
+					const horizDist = Math.cos(pitch) * baseDist;
+					const desiredCamX = up.worldX + Math.sin(ml.uniCamYaw) * horizDist;
+					const desiredCamY = Math.max(0.65, pivotY + Math.sin(pitch) * baseDist);
+					const desiredCamZ = up.worldZ + Math.cos(ml.uniCamYaw) * horizDist;
+
+					// 3D Spring-Arm Collision Raycast against all walls, buildings, and indoor ceilings
+					// so architecture NEVER obscures Dr. Pawn!
+					const safeCam =
+						col.stage === "REALITY_SHATTER_TRANSITION"
+							? {
+									x: desiredCamX,
+									y: desiredCamY,
+									z: desiredCamZ,
+									obstructed: false,
+								}
+							: computeCollisionSafeCameraPos(
+									up.worldX,
+									pivotY,
+									up.worldZ,
+									desiredCamX,
+									desiredCamY,
+									desiredCamZ,
+									1.05,
+								);
+
 					_camTargetPos.set(
-						up.worldX + Math.sin(ml.uniCamYaw) * horizDist + shakeX,
-						camHeight + shakeY,
-						up.worldZ + Math.cos(ml.uniCamYaw) * horizDist,
+						safeCam.x + shakeX,
+						safeCam.y + shakeY,
+						safeCam.z,
 					);
 					_camLookTarget.set(
-						up.worldX - Math.sin(ml.uniCamYaw) * 0.85,
-						1.35 +
+						up.worldX - Math.sin(ml.uniCamYaw) * 0.75,
+						(sim.uniCar.isDriving ? 1.45 : 1.38) +
 							(col.stage === "REALITY_SHATTER_TRANSITION"
 								? Math.min(1.8, shatterSec * 0.35)
 								: 0),
-						up.worldZ - Math.cos(ml.uniCamYaw) * 0.85,
+						up.worldZ - Math.cos(ml.uniCamYaw) * 0.75,
 					);
-					camera.position.lerp(_camTargetPos, 1 - Math.exp(-12 * rawDelta));
-					sim.currentLookAt.lerp(_camLookTarget, 1 - Math.exp(-15 * rawDelta));
+					// Snap immediately when entering Academic Timeline from Chessboard or jumping across town
+					// so the camera NEVER glides slowly across building walls!
+					if (camera.position.distanceTo(_camTargetPos) > 12.0) {
+						camera.position.copy(_camTargetPos);
+						sim.currentLookAt.copy(_camLookTarget);
+					} else {
+						// Asymmetric spring-arm damping: pull in fast when a wall enters behind camera, ease out smoothly!
+						const posDampRate = safeCam.obstructed ? 28 : 12;
+						camera.position.lerp(
+							_camTargetPos,
+							1 - Math.exp(-posDampRate * rawDelta),
+						);
+						// Also verify the intermediate lerped camera position is never behind a wall
+						if (col.stage !== "REALITY_SHATTER_TRANSITION") {
+							const guardCam = computeCollisionSafeCameraPos(
+								up.worldX,
+								pivotY,
+								up.worldZ,
+								camera.position.x,
+								camera.position.y,
+								camera.position.z,
+								1.05,
+							);
+							if (guardCam.obstructed) {
+								camera.position.set(guardCam.x, guardCam.y, guardCam.z);
+							}
+						}
+						sim.currentLookAt.lerp(_camLookTarget, 1 - Math.exp(-16 * rawDelta));
+					}
 				}
 
 				camera.lookAt(sim.currentLookAt);

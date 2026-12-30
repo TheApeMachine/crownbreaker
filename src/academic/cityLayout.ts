@@ -96,16 +96,16 @@ export const CITY_WORLD_BOUNDS: CityBounds = {
 	groundSize: 580,
 };
 
-/** Protected exterior envelope of Peano Hall (Rooms 4B, Corridor, Seminar 204, Cafeteria, Portico). */
+/** Protected exterior envelope of Expanded Peano Hall (Rooms 4B, Seminar 204, Cafeteria, Corridor, West Library Wing, East Faculty Lounge & South Atrium). */
 export const PEANO_HALL_FOOTPRINT: BuildingFootprint = {
 	id: "peano_hall",
 	label: "Peano Hall (Mathematics)",
 	district: "CAMPUS",
-	x: 0.8,
-	z: -1.2,
-	w: 36.0,
+	x: 0.6,
+	z: 0.1,
+	w: 44.0,
 	d: 15.6,
-	h: 8.6,
+	h: 11.2,
 	wallColor: 0x7c3a2d,
 	roofColor: 0x334155,
 	style: "ACADEMIC_HALL",
@@ -113,10 +113,10 @@ export const PEANO_HALL_FOOTPRINT: BuildingFootprint = {
 };
 
 /** Relocated Downtown Perseus Dry Cleaners & Haberdashery (walk-in interior). */
-export const DRY_CLEANER_POS = { x: 132.0, z: 132.0 } as const;
+export const DRY_CLEANER_POS = { x: 136.0, z: 136.0 } as const;
 
-/** Relocated Dr. Pawn's Mortgaged Home — 742 Retrocausal Terrace (walk-in interior). */
-export const PAWN_HOUSE_POS = { x: -132.0, z: 132.0 } as const;
+/** Relocated Dr. Pawn's Multi-Room Mortgaged Home — 742 Retrocausal Terrace (walk-in interior). */
+export const PAWN_HOUSE_POS = { x: -136.0, z: 136.0 } as const;
 
 /** All solid city buildings & landmarks across the 5 districts of Greater Andromeda. */
 export const CITY_BUILDINGS: BuildingFootprint[] = [
@@ -521,7 +521,7 @@ export const CITY_BUILDINGS: BuildingFootprint[] = [
 	},
 ];
 
-/** Dedicated walk-in building footprints included in clearance checks (Dry Cleaners & Dr. Pawn's House). */
+/** Dedicated walk-in building footprints included in clearance checks (Peano Hall, Dry Cleaners & Dr. Pawn's Multi-Room House). */
 export const WALKIN_LANDMARK_FOOTPRINTS: BuildingFootprint[] = [
 	PEANO_HALL_FOOTPRINT,
 	{
@@ -530,9 +530,9 @@ export const WALKIN_LANDMARK_FOOTPRINTS: BuildingFootprint[] = [
 		district: "DOWNTOWN_PERSEUS",
 		x: DRY_CLEANER_POS.x,
 		z: DRY_CLEANER_POS.z,
-		w: 13.0,
-		d: 9.4,
-		h: 5.2,
+		w: 14.4,
+		d: 10.6,
+		h: 6.2,
 		wallColor: 0x334155,
 		roofColor: 0x0f172a,
 		style: "DOWNTOWN_SHOP",
@@ -544,9 +544,9 @@ export const WALKIN_LANDMARK_FOOTPRINTS: BuildingFootprint[] = [
 		district: "KEPLER_SUBURBS",
 		x: PAWN_HOUSE_POS.x,
 		z: PAWN_HOUSE_POS.z,
-		w: 13.4,
-		d: 10.6,
-		h: 6.2,
+		w: 22.0,
+		d: 16.0,
+		h: 7.4,
 		wallColor: 0xd6c7b2,
 		roofColor: 0x5c3a21,
 		style: "SUBURBAN_HOME",
@@ -951,3 +951,37 @@ export function interpolateLoopParameter(
 	if (delta < -0.5) delta += 1;
 	return (((tStart + delta * alpha) % 1) + 1) % 1;
 }
+
+/**
+ * Returns true if (x, z) lies underneath any roofed building (Peano Hall, Dr. Pawn's Home,
+ * Perseus Dry Cleaners, or any city building). Used to prevent rain from ever falling indoors.
+ */
+export function isPointUnderRoof(x: number, z: number, margin = 0.85): boolean {
+	for (const b of WALKIN_LANDMARK_FOOTPRINTS) {
+		if (pointIntersectsBuilding(x, z, b, margin)) return true;
+	}
+	for (const b of CITY_BUILDINGS) {
+		if (pointIntersectsBuilding(x, z, b, margin * 0.5)) return true;
+	}
+	return false;
+}
+
+/**
+ * Returns the interior ceiling height (meters) if (x, z) is inside a walk-in building,
+ * or null when outdoors. Used by the spring-arm camera so it never clips above roofs indoors.
+ */
+export function getIndoorCeilingHeight(x: number, z: number): number | null {
+	if (pointIntersectsBuilding(x, z, PEANO_HALL_FOOTPRINT, 0.25)) {
+		return 4.65;
+	}
+	const cleaners = WALKIN_LANDMARK_FOOTPRINTS[1];
+	if (pointIntersectsBuilding(x, z, cleaners, 0.25)) {
+		return 4.1;
+	}
+	const home = WALKIN_LANDMARK_FOOTPRINTS[2];
+	if (pointIntersectsBuilding(x, z, home, 0.25)) {
+		return 3.85;
+	}
+	return null;
+}
+

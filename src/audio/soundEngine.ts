@@ -1245,40 +1245,60 @@ class SoundEngine {
 		if (!ctx) return;
 		const now = ctx.currentTime;
 
-		// Deep mechanical sub-bass lock + resonant fifth swell
+		// Stage 1 (0.0 - 2.65s): Rising mechanical turbine drone
+		const rise = ctx.createOscillator();
+		const riseFilter = ctx.createBiquadFilter();
+		const riseGain = ctx.createGain();
+		rise.type = "sawtooth";
+		rise.frequency.setValueAtTime(55.0, now);
+		rise.frequency.exponentialRampToValueAtTime(110.0, now + 2.65);
+		riseFilter.type = "lowpass";
+		riseFilter.frequency.setValueAtTime(160, now);
+		riseFilter.frequency.exponentialRampToValueAtTime(1100, now + 2.65);
+		riseGain.gain.setValueAtTime(0.001, now);
+		riseGain.gain.linearRampToValueAtTime(0.075, now + 2.1);
+		riseGain.gain.exponentialRampToValueAtTime(0.001, now + 3.1);
+		rise.connect(riseFilter);
+		riseFilter.connect(riseGain);
+		riseGain.connect(ctx.destination);
+		rise.start(now);
+		rise.stop(now + 3.15);
+
+		// Stage 2 (t = 2.68s): Deep mechanical lock impact + shimmering harmonic chord
+		const lockT = now + 2.68;
 		const sub = ctx.createOscillator();
 		const subGain = ctx.createGain();
 		sub.type = "sine";
-		sub.frequency.setValueAtTime(65.41, now); // C2
-		sub.frequency.exponentialRampToValueAtTime(49.0, now + 1.8);
-		subGain.gain.setValueAtTime(0.001, now);
-		subGain.gain.linearRampToValueAtTime(0.24, now + 0.35);
-		subGain.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
+		sub.frequency.setValueAtTime(98.0, lockT);
+		sub.frequency.exponentialRampToValueAtTime(41.2, lockT + 1.8);
+		subGain.gain.setValueAtTime(0.001, lockT);
+		subGain.gain.linearRampToValueAtTime(0.28, lockT + 0.04);
+		subGain.gain.exponentialRampToValueAtTime(0.001, lockT + 3.4);
 		sub.connect(subGain);
 		subGain.connect(ctx.destination);
-		sub.start(now);
-		sub.stop(now + 2.45);
+		sub.start(lockT);
+		sub.stop(lockT + 3.45);
 
-		// Metallic precision lock-in chord (D3, A3, D4, F#4, A4)
-		const chord = [146.83, 220.0, 293.66, 369.99, 440.0];
+		const chord = [146.83, 220.0, 293.66, 369.99, 440.0, 587.33];
 		chord.forEach((freq, idx) => {
 			const osc = ctx.createOscillator();
 			const filter = ctx.createBiquadFilter();
 			const gain = ctx.createGain();
 			osc.type = idx % 2 === 0 ? "triangle" : "sine";
-			const t0 = now + 0.42 + idx * 0.07;
+			const t0 = lockT + idx * 0.055;
 			osc.frequency.setValueAtTime(freq, t0);
 			filter.type = "lowpass";
-			filter.frequency.setValueAtTime(500, t0);
-			filter.frequency.exponentialRampToValueAtTime(2600, t0 + 0.5);
+			filter.frequency.setValueAtTime(420, t0);
+			filter.frequency.exponentialRampToValueAtTime(3200, t0 + 0.7);
+			filter.frequency.exponentialRampToValueAtTime(900, t0 + 3.2);
 			gain.gain.setValueAtTime(0.001, t0);
-			gain.gain.linearRampToValueAtTime(0.09 / (idx * 0.25 + 1), t0 + 0.08);
-			gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 1.9);
+			gain.gain.linearRampToValueAtTime(0.085 / (idx * 0.22 + 1), t0 + 0.09);
+			gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 3.6);
 			osc.connect(filter);
 			filter.connect(gain);
 			gain.connect(ctx.destination);
 			osc.start(t0);
-			osc.stop(t0 + 1.95);
+			osc.stop(t0 + 3.65);
 		});
 	}
 

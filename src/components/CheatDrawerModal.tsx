@@ -25,6 +25,9 @@ export interface CheatDrawerModalProps {
 	onCheckmateYesterdayShowcase: (publishedTheorem: boolean) => void;
 	onTrigger4DHyperScenario: () => void;
 	onAdvanceWatchShowcase: () => void;
+	onTeleportAcademicLocation: (
+		dest: "CAMPUS_QUAD" | "PAWN_HOUSE" | "DRY_CLEANER",
+	) => void;
 }
 
 export const CheatDrawerModal: React.FC<CheatDrawerModalProps> = ({
@@ -40,6 +43,7 @@ export const CheatDrawerModal: React.FC<CheatDrawerModalProps> = ({
 	onCheckmateYesterdayShowcase,
 	onTrigger4DHyperScenario,
 	onAdvanceWatchShowcase,
+	onTeleportAcademicLocation,
 }) => {
 	if (!isOpen) return null;
 
@@ -181,6 +185,36 @@ export const CheatDrawerModal: React.FC<CheatDrawerModalProps> = ({
 							Hall.
 						</p>
 					</button>
+
+					<div className="sm:col-span-2 grid grid-cols-3 gap-2">
+						<button
+							type="button"
+							onClick={() =>
+								runAndClose(() => onTeleportAcademicLocation("CAMPUS_QUAD"))
+							}
+							className="px-3 py-2 rounded-lg border border-sky-500/30 bg-slate-900/90 hover:bg-slate-800 font-mono text-[11px] text-sky-200 transition-colors cursor-pointer"
+						>
+							Warp: Peano Quad
+						</button>
+						<button
+							type="button"
+							onClick={() =>
+								runAndClose(() => onTeleportAcademicLocation("PAWN_HOUSE"))
+							}
+							className="px-3 py-2 rounded-lg border border-amber-500/30 bg-slate-900/90 hover:bg-slate-800 font-mono text-[11px] text-amber-200 transition-colors cursor-pointer"
+						>
+							Warp: Pawn 5-Room Home
+						</button>
+						<button
+							type="button"
+							onClick={() =>
+								runAndClose(() => onTeleportAcademicLocation("DRY_CLEANER"))
+							}
+							className="px-3 py-2 rounded-lg border border-teal-500/30 bg-slate-900/90 hover:bg-slate-800 font-mono text-[11px] text-teal-200 transition-colors cursor-pointer"
+						>
+							Warp: Dry Cleaners
+						</button>
+					</div>
 
 					<button
 						type="button"

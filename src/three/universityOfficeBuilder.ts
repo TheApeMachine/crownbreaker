@@ -6,6 +6,7 @@ import {
 	CITY_TRAM_STATIONS,
 	CITY_WORLD_BOUNDS,
 	DRY_CLEANER_POS,
+	isPointUnderRoof,
 	PAWN_HOUSE_POS,
 	TRAM_ROUTE_WAYPOINTS,
 } from "../academic/cityLayout";
@@ -14,6 +15,18 @@ import type {
 	DryCleaningTicket,
 	UniversityRoomId,
 } from "../types/game";
+import {
+	getCityBuildingFacadeTexture,
+	getSharedInteriorPlasterTexture,
+	getSharedLimestoneTexture,
+	getSharedSlateRoofTexture,
+	getSharedWetAsphaltTexture,
+} from "./academicArchitectureTextures";
+import {
+	buildDrPawnMultiRoomHome,
+	buildExpandedPeanoHallArchitecture,
+	buildUpgradedDryCleanersShell,
+} from "./academicInteriorsBuilder";
 
 export type AcademicArchetype =
 	| "DR_PAWN"
@@ -203,17 +216,17 @@ export const UNIVERSITY_ROOM_CENTERS: Record<
 	},
 	DRY_CLEANER: {
 		x: DRY_CLEANER_POS.x,
-		z: DRY_CLEANER_POS.z - 2.0,
+		z: DRY_CLEANER_POS.z - 2.2,
 		label: "Perseus Dry Cleaners & Haberdashery (Downtown)",
 		subtitle:
 			"412 Perseus Blvd. · Open 08:30–17:30 · Express Stain Removal ($28.50) or New Shirt ($68)",
 	},
 	PAWN_HOUSE: {
 		x: PAWN_HOUSE_POS.x,
-		z: PAWN_HOUSE_POS.z - 2.0,
+		z: PAWN_HOUSE_POS.z - 4.0,
 		label: "742 Retrocausal Terrace · Dr. Pawn’s Home",
 		subtitle:
-			"Kepler Suburbs · Mortgaged Residence · Wardrobe Closet (Spare Clean Shirt) & Bedroom",
+			"Kepler Suburbs · 5-Room Craftsman Residence · Living Room, Kitchen, Study, Wardrobe & Master Bedroom",
 	},
 };
 
@@ -238,30 +251,30 @@ export const TRAM_STATIONS: TramStationInfo[] = CITY_TRAM_STATIONS.map((s) => ({
 }));
 
 export function getRoomAtWorldPos(x: number, z: number): UniversityRoomId {
-	// 1. Inside Peano Hall (University Building)
-	if (x >= -16.5 && x <= 17.0 && z >= -8.5 && z <= 3.6) {
+	// 1. Inside Expanded Peano Hall (University Building incl. West Library Wing, East Lounge & South Atrium)
+	if (x >= -21.4 && x <= 22.6 && z >= -7.6 && z <= 7.8) {
 		if (z < -0.75) {
-			if (x < -5.0) return "OFFICE_4B";
-			if (x <= 5.2) return "SEMINAR_ROOM_204";
-			return "CAFETERIA";
+			if (x >= -15.0 && x < -5.0) return "OFFICE_4B";
+			if (x >= -5.0 && x <= 5.2) return "SEMINAR_ROOM_204";
+			if (x > 5.2 && x <= 16.5) return "CAFETERIA";
 		}
 		return "FACULTY_CORRIDOR";
 	}
 	// 2. Campus Quad & Faculty Parking Lot outside Peano Hall
-	if (x >= -34.0 && x <= 34.0 && z > 3.6 && z <= 22.0) {
+	if (x >= -34.0 && x <= 34.0 && z > 7.8 && z <= 22.0) {
 		return "CAMPUS_QUAD";
 	}
 	// 3. Downtown Perseus Dry Cleaners & Haberdashery District
 	if (
-		Math.abs(x - DRY_CLEANER_POS.x) <= 18.0 &&
-		Math.abs(z - DRY_CLEANER_POS.z) <= 16.0
+		Math.abs(x - DRY_CLEANER_POS.x) <= 15.0 &&
+		Math.abs(z - DRY_CLEANER_POS.z) <= 12.0
 	) {
 		return "DRY_CLEANER";
 	}
-	// 4. Dr. Pawn's Mortgaged Suburban Home (742 Retrocausal Terrace)
+	// 4. Dr. Pawn's Mortgaged 5-Room Suburban Home (742 Retrocausal Terrace)
 	if (
-		Math.abs(x - PAWN_HOUSE_POS.x) <= 18.0 &&
-		Math.abs(z - PAWN_HOUSE_POS.z) <= 16.0
+		Math.abs(x - PAWN_HOUSE_POS.x) <= 16.0 &&
+		Math.abs(z - PAWN_HOUSE_POS.z) <= 13.5
 	) {
 		return "PAWN_HOUSE";
 	}
@@ -992,7 +1005,9 @@ function createOxfordShoeGeometry(): THREE.ExtrudeGeometry {
 		bevelSize: 0.01,
 		bevelSegments: 3,
 	});
+	// rotateX(-PI/2) lays +Y (toe) along -Z; rotateY(PI) flips the toe forward to +Z so shoes face forward with the character!
 	geo.rotateX(-Math.PI / 2);
+	geo.rotateY(Math.PI);
 
 	const pos = geo.attributes.position;
 	for (let i = 0; i < pos.count; i++) {
@@ -3055,19 +3070,27 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	officeRug.receiveShadow = true;
 	rootGroup.add(officeRug);
 
-	// Faculty Corridor Carpet Runner with Gold Trim Borders
+	// Faculty Corridor Woven Burgundy Carpet Runner framed by Warm Oak Parquet
 	const corridorRunner = new THREE.Mesh(
-		new THREE.BoxGeometry(31.5, 0.022, 3.8),
+		new THREE.BoxGeometry(31.2, 0.022, 2.2),
 		new THREE.MeshStandardMaterial({
-			color: 0x1e293b,
+			color: 0x5c1922,
 			bumpMap: tweedTex,
-			bumpScale: 0.01,
-			roughness: 0.82,
+			bumpScale: 0.014,
+			roughness: 0.84,
 		}),
 	);
-	corridorRunner.position.set(0.5, 0.012, 1.4);
+	corridorRunner.position.set(0.6, 0.012, 1.5);
 	corridorRunner.receiveShadow = true;
 	rootGroup.add(corridorRunner);
+	for (const tz of [0.42, 2.58]) {
+		const trimLine = new THREE.Mesh(
+			new THREE.BoxGeometry(31.2, 0.025, 0.08),
+			new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.55 }),
+		);
+		trimLine.position.set(0.6, 0.013, tz);
+		rootGroup.add(trimLine);
+	}
 
 	// Seminar Room 204 Royal Blue Carpet
 	const seminarCarpet = new THREE.Mesh(
@@ -3096,9 +3119,9 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	cafeteriaTile.receiveShadow = true;
 	rootGroup.add(cafeteriaTile);
 
-	// Relocated Downtown Perseus Dry Cleaners Floor
+	// Relocated Downtown Perseus Dry Cleaners Floor (expanded to match upgraded building footprint)
 	const cleanerTile = new THREE.Mesh(
-		new THREE.BoxGeometry(11.6, 0.026, 8.2),
+		new THREE.BoxGeometry(13.6, 0.026, 9.6),
 		new THREE.MeshStandardMaterial({
 			map: checkerTileTex,
 			roughness: 0.35,
@@ -3109,21 +3132,33 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	cleanerTile.receiveShadow = true;
 	rootGroup.add(cleanerTile);
 
-	// Partition Walls with Open Doorways + Baseboard & Wainscot Trim
+	// Partition Walls with Open Doorways + Warm Textured Plaster, Baseboard & Wainscot Trim
 	const wallMat = new THREE.MeshStandardMaterial({
-		color: 0x1e242d,
-		roughness: 0.84,
-		metalness: 0.05,
+		map: getSharedInteriorPlasterTexture(),
+		color: 0xe3dac9,
+		roughness: 0.85,
+		metalness: 0.03,
 	});
 	const wainscotMat = new THREE.MeshStandardMaterial({
-		color: 0x2d1d14,
-		roughness: 0.58,
+		color: 0x3b2416,
+		roughness: 0.54,
 		metalness: 0.08,
 	});
 	const brassMat = new THREE.MeshStandardMaterial({
 		color: 0xd97706,
 		roughness: 0.24,
 		metalness: 0.85,
+	});
+	const deskWoodMat = new THREE.MeshStandardMaterial({
+		color: 0x3b2316,
+		roughness: 0.48,
+		metalness: 0.08,
+	});
+	const limestoneMat = new THREE.MeshStandardMaterial({
+		map: getSharedLimestoneTexture(),
+		color: 0xe5e1d8,
+		roughness: 0.62,
+		metalness: 0.06,
 	});
 
 	const addWallSegment = (
@@ -3164,71 +3199,67 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		return wallGroup;
 	};
 
-	// North Perimeter Wall (behind Office 4B, Seminar Room 204, and Cafeteria)
-	addWallSegment(33.0, 4.8, 0.25, 1.0, 2.4, -7.4);
-	// West Wall of Room 4B
-	addWallSegment(0.25, 4.8, 12.0, -14.8, 2.4, -1.4);
+	// Inner Room Dividers of Peano Hall (aligned 1:1 with ACADEMIC_WALL_COLLIDERS)
 	// Divider between Room 4B and Seminar Room 204 (at x = -5.0)
-	addWallSegment(0.25, 4.8, 6.4, -5.0, 2.4, -4.2);
+	addWallSegment(0.28, 4.8, 6.6, -5.0, 2.4, -4.1);
 	// Divider between Seminar Room 204 and Cafeteria (at x = +5.2)
-	addWallSegment(0.25, 4.8, 6.4, 5.2, 2.4, -4.2);
-	// East Wall of Peano Hall
-	addWallSegment(0.25, 4.8, 12.0, 16.4, 2.4, -1.4);
+	addWallSegment(0.28, 4.8, 6.6, 5.2, 2.4, -4.1);
+	// Inner West Wall (x = -14.8) with open corridor doorway into West Mathematics Library Wing (z = 0.0..3.6)
+	addWallSegment(0.28, 4.8, 7.6, -14.8, 2.4, -3.7);
+	addWallSegment(0.28, 4.8, 4.0, -14.8, 2.4, 5.6);
+	// Inner East Wall (x = +16.4) with open corridor doorway into East Faculty Lounge Wing (z = 0.0..3.6)
+	addWallSegment(0.28, 4.8, 7.6, 16.4, 2.4, -3.7);
+	addWallSegment(0.28, 4.8, 4.0, 16.4, 2.4, 5.6);
 
-	// Corridor Partition Wall (z = -0.8) with 3 wide open doorways into Office 4B (x=-10), Seminar 204 (x=0), and Cafeteria (x=+11)
-	addWallSegment(3.2, 3.2, 0.22, -13.1, 1.6, -0.8);
-	addWallSegment(4.6, 3.2, 0.22, -5.0, 1.6, -0.8);
-	addWallSegment(4.6, 3.2, 0.22, 5.2, 1.6, -0.8);
-	addWallSegment(2.4, 3.2, 0.22, 15.1, 1.6, -0.8);
-
-	// South Facade of Peano Hall (z = 4.2) with Wide Open Main Double Doors at X = [-2.4 .. +2.4] leading out to the Campus Quad!
-	addWallSegment(12.4, 4.6, 0.28, -8.6, 2.3, 4.2);
-	addWallSegment(14.0, 4.6, 0.28, 9.4, 2.3, 4.2);
-
-	// Georgian Limestone Portico Pillars at Peano Hall South Entrance (X = 0, Z = 4.5..6.4)
-	const limestoneMat = new THREE.MeshStandardMaterial({
-		color: 0xd6d3d1,
-		roughness: 0.6,
-		metalness: 0.08,
-	});
-	const porticoGroup = new THREE.Group();
-	porticoGroup.position.set(0, 0, 5.0);
-	const porticoSteps = new THREE.Mesh(
-		new THREE.BoxGeometry(6.8, 0.14, 2.6),
-		limestoneMat,
-	);
-	porticoSteps.position.set(0, 0.07, 0.2);
-	porticoSteps.receiveShadow = true;
-	porticoGroup.add(porticoSteps);
-	[-2.6, -1.4, 1.4, 2.6].forEach((px) => {
-		const col = new THREE.Mesh(
-			new THREE.CylinderGeometry(0.22, 0.26, 4.4, 16),
-			limestoneMat,
+	// Full-Height Corridor Partition Wall (z = -0.8) with 3 framed open doorways into Office 4B (x=-9.4), Seminar 204 (x=0), and Cafeteria (x=+10.6)
+	addWallSegment(3.2, 4.7, 0.26, -13.1, 2.35, -0.8);
+	addWallSegment(4.6, 4.7, 0.26, -5.0, 2.35, -0.8);
+	addWallSegment(4.6, 4.7, 0.26, 5.2, 2.35, -0.8);
+	addWallSegment(2.4, 4.7, 0.26, 15.1, 2.35, -0.8);
+	// Doorway Transom Headers above the 3 room doors so walls meet the coffered ceiling seamlessly
+	for (const [hx, hw] of [
+		[-9.4, 4.3],
+		[0.1, 5.7],
+		[10.7, 6.5],
+	] as [number, number][]) {
+		const header = new THREE.Mesh(new THREE.BoxGeometry(hw, 1.55, 0.28), wallMat);
+		header.position.set(hx, 3.92, -0.8);
+		const lintelBeam = new THREE.Mesh(
+			new THREE.BoxGeometry(hw + 0.12, 0.14, 0.34),
+			wainscotMat,
 		);
-		col.position.set(px, 2.2, 0.6);
-		col.castShadow = true;
-		porticoGroup.add(col);
-	});
-	const pediment = new THREE.Mesh(
-		new THREE.BoxGeometry(6.6, 0.65, 2.2),
+		lintelBeam.position.set(hx, 3.12, -0.8);
+		rootGroup.add(header, lintelBeam);
+	}
+
+	// Full Georgian Brick Exterior, Pitched Slate Roof, Clocktower Cupola, Coffered Ceilings,
+	// West Library Wing, East Faculty Lounge & Grand South Atrium/Portico!
+	buildExpandedPeanoHallArchitecture({
+		rootGroup,
+		floorMat,
+		wallMat,
+		wainscotMat,
 		limestoneMat,
-	);
-	pediment.position.set(0, 4.65, 0.2);
-	porticoGroup.add(pediment);
-	rootGroup.add(porticoGroup);
-	registerShatterable(porticoGroup);
+		brassMat,
+		deskWoodMat,
+		persianRugTex,
+		addWallSegment,
+		registerShatterable,
+	});
 
 	// ============================================================================
 	// 1B. OPEN-WORLD CITY INFRASTRUCTURE: CAMPUS QUAD, PARKING LOT, ROADS & TRAFFIC
 	// ============================================================================
 	const asphaltMat = new THREE.MeshStandardMaterial({
-		color: 0x18181b,
-		roughness: 0.78,
-		metalness: 0.12,
+		map: getSharedWetAsphaltTexture(),
+		color: 0x2e3440,
+		roughness: 0.52,
+		metalness: 0.16,
 	});
 	const sidewalkMat = new THREE.MeshStandardMaterial({
-		color: 0x57534e,
-		roughness: 0.85,
+		map: getSharedLimestoneTexture(),
+		color: 0x7c7872,
+		roughness: 0.78,
 	});
 	const yellowLineMat = new THREE.MeshStandardMaterial({
 		color: 0xfacc15,
@@ -3241,12 +3272,12 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		roughness: 0.5,
 	});
 
-	// Campus Quad Limestone Walkway & Memorial Obelisk
+	// Campus Quad Limestone Walkway & Memorial Obelisk (positioned clear of the expanded portico steps)
 	const quadWalkway = new THREE.Mesh(
-		new THREE.BoxGeometry(5.2, 0.03, 14.0),
+		new THREE.BoxGeometry(5.6, 0.03, 13.5),
 		sidewalkMat,
 	);
-	quadWalkway.position.set(0, 0.008, 11.5);
+	quadWalkway.position.set(0, 0.008, 14.2);
 	quadWalkway.receiveShadow = true;
 	rootGroup.add(quadWalkway);
 
@@ -3254,13 +3285,13 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		new THREE.BoxGeometry(1.8, 0.5, 1.8),
 		limestoneMat,
 	);
-	obeliskBase.position.set(4.5, 0.25, 11.0);
+	obeliskBase.position.set(6.5, 0.25, 13.5);
 	rootGroup.add(obeliskBase);
 	const obeliskSpire = new THREE.Mesh(
 		new THREE.ConeGeometry(0.45, 2.6, 4),
 		limestoneMat,
 	);
-	obeliskSpire.position.set(4.5, 1.8, 11.0);
+	obeliskSpire.position.set(6.5, 1.8, 13.5);
 	obeliskSpire.rotation.y = Math.PI / 4;
 	obeliskSpire.castShadow = true;
 	rootGroup.add(obeliskSpire);
@@ -3429,7 +3460,10 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 
 	const lampPositions: [number, number][] = [];
 	for (let lx = -150; lx <= 150; lx += 30) {
-		lampPositions.push([lx, 15.2], [lx, 67.2], [lx, 111.2], [lx, 151.2]);
+		if (Math.abs(lx) >= 8) {
+			lampPositions.push([lx, 15.2]);
+		}
+		lampPositions.push([lx, 67.2], [lx, 111.2], [lx, 151.2]);
 	}
 	for (let lz = -40; lz <= 145; lz += 32) {
 		lampPositions.push([-65.5, lz], [65.5, lz], [-109.5, lz], [111.5, lz]);
@@ -3550,51 +3584,59 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	treeCrown2Inst.instanceMatrix.needsUpdate = true;
 	rootGroup.add(treeTrunkInst, treeCrown1Inst, treeCrown2Inst);
 
-	// 30+ Distinct Multi-Part Open-World City Buildings across all 5 Districts
-	const sharedWindowLitMat = new THREE.MeshStandardMaterial({
+	// 30+ Distinct Multi-Part Open-World City Buildings with Procedural Architectural Facades
+	const sharedLanternMat = new THREE.MeshStandardMaterial({
 		color: 0xfef3c7,
 		emissive: 0xf59e0b,
-		emissiveIntensity: 0.65,
-		roughness: 0.3,
-	});
-	const sharedWindowCoolMat = new THREE.MeshStandardMaterial({
-		color: 0xdbeafe,
-		emissive: 0x38bdf8,
-		emissiveIntensity: 0.45,
+		emissiveIntensity: 1.1,
 		roughness: 0.25,
 	});
 	const roofTrimMat = new THREE.MeshStandardMaterial({
 		color: 0x1e293b,
-		roughness: 0.65,
+		roughness: 0.62,
 		metalness: 0.25,
 	});
+	const sharedSlateRoofTex = getSharedSlateRoofTexture();
 
 	for (const b of CITY_BUILDINGS) {
 		const bGroup = new THREE.Group();
 		bGroup.position.set(b.x, 0, b.z);
 
+		const facadeTex = getCityBuildingFacadeTexture(b.wallColor, b.style);
 		const bodyMat = new THREE.MeshStandardMaterial({
+			map: facadeTex,
+			roughness: 0.78,
+			metalness: 0.06,
+		});
+		const solidWallMat = new THREE.MeshStandardMaterial({
 			color: b.wallColor,
 			roughness: 0.82,
 		});
 		const capMat = new THREE.MeshStandardMaterial({
+			map: sharedSlateRoofTex,
 			color: b.roofColor,
-			roughness: 0.72,
-			metalness: 0.18,
+			roughness: 0.66,
+			metalness: 0.16,
 		});
 
 		if (b.style === "OBSERVATORY_DOME") {
-			// Grand cylindrical drum + hemispherical astronomical dome + telescope slit
+			// Grand cylindrical drum + limestone pilasters + hemispherical astronomical dome + telescope slit
 			const plinth = new THREE.Mesh(
-				new THREE.CylinderGeometry(b.w * 0.48, b.w * 0.52, 2.4, 24),
+				new THREE.CylinderGeometry(b.w * 0.48, b.w * 0.52, 2.6, 24),
 				limestoneMat,
 			);
-			plinth.position.y = 1.2;
+			plinth.position.y = 1.3;
 			const drum = new THREE.Mesh(
-				new THREE.CylinderGeometry(b.w * 0.42, b.w * 0.44, 7.6, 24),
+				new THREE.CylinderGeometry(b.w * 0.42, b.w * 0.44, 7.8, 24),
 				bodyMat,
 			);
-			drum.position.y = 6.2;
+			drum.position.y = 6.4;
+			const corniceRing = new THREE.Mesh(
+				new THREE.TorusGeometry(b.w * 0.43, 0.32, 10, 28),
+				limestoneMat,
+			);
+			corniceRing.rotation.x = Math.PI / 2;
+			corniceRing.position.y = 10.2;
 			const dome = new THREE.Mesh(
 				new THREE.SphereGeometry(
 					b.w * 0.42,
@@ -3607,42 +3649,57 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 				),
 				capMat,
 			);
-			dome.position.y = 9.9;
+			dome.position.y = 10.1;
 			const slit = new THREE.Mesh(
 				new THREE.BoxGeometry(2.4, 8.2, b.w * 0.45),
 				roofTrimMat,
 			);
-			slit.position.set(0, 13.4, 3.6);
-			bGroup.add(plinth, drum, dome, slit);
+			slit.position.set(0, 13.6, 3.6);
+			bGroup.add(plinth, drum, corniceRing, dome, slit);
 		} else if (b.style === "SUBURBAN_HOME") {
-			// Cozy two-story or bungalow residence with pitched gable roof & warm porch
-			const walls = new THREE.Mesh(
-				new THREE.BoxGeometry(b.w, b.h * 0.68, b.d),
-				bodyMat,
-			);
-			walls.position.y = b.h * 0.34;
-			const roof = new THREE.Mesh(
-				new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.74, b.h * 0.52, 4),
-				capMat,
-			);
-			roof.position.y = b.h * 0.68 + b.h * 0.26;
-			roof.rotation.y = Math.PI / 4;
-			const porch = new THREE.Mesh(
-				new THREE.BoxGeometry(b.w * 0.45, 0.28, 2.4),
+			// Detailed Craftsman/Colonial residence with mullioned window facade, pitched slate roof, brick chimney & warm porch
+			const foundation = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w + 0.35, 0.55, b.d + 0.35),
 				limestoneMat,
 			);
-			porch.position.set(0, 0.14, -b.d * 0.5 - 1.0);
-			const winBand = new THREE.Mesh(
-				new THREE.BoxGeometry(b.w * 0.72, 1.15, b.d + 0.12),
-				sharedWindowLitMat,
+			foundation.position.y = 0.275;
+			const walls = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w, b.h * 0.66, b.d),
+				bodyMat,
 			);
-			winBand.position.y = b.h * 0.38;
-			bGroup.add(walls, roof, porch, winBand);
+			walls.position.y = 0.55 + b.h * 0.33;
+			const roof = new THREE.Mesh(
+				new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.76, b.h * 0.54, 4),
+				capMat,
+			);
+			roof.position.y = 0.55 + b.h * 0.66 + b.h * 0.27;
+			roof.rotation.y = Math.PI / 4;
+			const chimney = new THREE.Mesh(
+				new THREE.BoxGeometry(1.15, b.h * 0.52, 1.15),
+				solidWallMat,
+			);
+			chimney.position.set(b.w * 0.26, b.h * 0.92, -b.d * 0.14);
+			const porch = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w * 0.52, 0.34, 2.6),
+				limestoneMat,
+			);
+			porch.position.set(0, 0.17, -b.d * 0.5 - 1.1);
+			const porchRoof = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w * 0.56, 0.2, 2.8),
+				capMat,
+			);
+			porchRoof.position.set(0, 3.3, -b.d * 0.5 - 1.15);
+			const porchLantern = new THREE.Mesh(
+				new THREE.SphereGeometry(0.18, 10, 8),
+				sharedLanternMat,
+			);
+			porchLantern.position.set(0, 2.95, -b.d * 0.5 - 1.6);
+			bGroup.add(foundation, walls, roof, chimney, porch, porchRoof, porchLantern);
 		} else {
-			// Multi-tier architectural hall / downtown tower / civic landmark
-			const baseH = Math.min(3.4, b.h * 0.28);
+			// Multi-tier architectural hall / downtown tower / civic landmark with detailed mullioned facade
+			const baseH = Math.min(3.4, b.h * 0.26);
 			const podium = new THREE.Mesh(
-				new THREE.BoxGeometry(b.w + 0.6, baseH, b.d + 0.6),
+				new THREE.BoxGeometry(b.w + 0.65, baseH, b.d + 0.65),
 				limestoneMat,
 			);
 			podium.position.y = baseH * 0.5;
@@ -3652,39 +3709,57 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 			);
 			body.position.y = baseH + (b.h - baseH) * 0.5;
 			const cornice = new THREE.Mesh(
-				new THREE.BoxGeometry(b.w + 0.9, 0.75, b.d + 0.9),
+				new THREE.BoxGeometry(b.w + 1.0, 0.8, b.d + 1.0),
+				limestoneMat,
+			);
+			cornice.position.y = b.h + 0.28;
+			const parapet = new THREE.Mesh(
+				new THREE.BoxGeometry(b.w + 0.4, 0.85, b.d + 0.4),
 				capMat,
 			);
-			cornice.position.y = b.h + 0.25;
-			bGroup.add(podium, body, cornice);
+			parapet.position.y = b.h + 1.0;
+			bGroup.add(podium, body, cornice, parapet);
 
-			// Rooftop penthouse or clocktower cupola
-			if (b.style === "DOWNTOWN_MIDRISE" || b.style === "CIVIC_HALL") {
-				const crown = new THREE.Mesh(
-					new THREE.BoxGeometry(b.w * 0.48, b.style === "CIVIC_HALL" ? 3.8 : 2.6, b.d * 0.48),
-					capMat,
-				);
-				crown.position.y = b.h + (b.style === "CIVIC_HALL" ? 2.4 : 1.7);
-				bGroup.add(crown);
+			// Corner stone pilasters for authentic architectural silhouette
+			for (const sx of [-1, 1]) {
+				for (const sz of [-1, 1]) {
+					const pilaster = new THREE.Mesh(
+						new THREE.BoxGeometry(0.7, b.h, 0.7),
+						limestoneMat,
+					);
+					pilaster.position.set(sx * (b.w * 0.5 - 0.12), b.h * 0.5, sz * (b.d * 0.5 - 0.12));
+					bGroup.add(pilaster);
+				}
 			}
 
-			// Horizontal illuminated window bands (lean geometry, strong skyline silhouette!)
-			const wMat =
-				b.style === "DOWNTOWN_MIDRISE"
-					? sharedWindowCoolMat
-					: sharedWindowLitMat;
-			for (let wy = baseH + 1.8; wy < b.h - 1.2; wy += 3.1) {
-				const bandZ = new THREE.Mesh(
-					new THREE.BoxGeometry(b.w * 0.84, 1.15, b.d + 0.14),
-					wMat,
+			// Rooftop pitched hall roof, penthouse, or civic clocktower cupola
+			if (b.style === "ACADEMIC_HALL") {
+				const hipRoof = new THREE.Mesh(
+					new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.74, 4.2, 4),
+					capMat,
 				);
-				bandZ.position.y = wy;
-				const bandX = new THREE.Mesh(
-					new THREE.BoxGeometry(b.w + 0.14, 1.15, b.d * 0.84),
-					wMat,
+				hipRoof.position.y = b.h + 3.1;
+				hipRoof.rotation.y = Math.PI / 4;
+				bGroup.add(hipRoof);
+			} else if (b.style === "DOWNTOWN_MIDRISE" || b.style === "CIVIC_HALL") {
+				const crown = new THREE.Mesh(
+					new THREE.BoxGeometry(
+						b.w * 0.48,
+						b.style === "CIVIC_HALL" ? 4.2 : 2.8,
+						b.d * 0.48,
+					),
+					capMat,
 				);
-				bandX.position.y = wy;
-				bGroup.add(bandZ, bandX);
+				crown.position.y = b.h + (b.style === "CIVIC_HALL" ? 2.8 : 2.1);
+				bGroup.add(crown);
+				if (b.style === "CIVIC_HALL") {
+					const lantern = new THREE.Mesh(
+						new THREE.CylinderGeometry(1.1, 1.3, 1.6, 12),
+						sharedLanternMat,
+					);
+					lantern.position.y = b.h + 5.6;
+					bGroup.add(lantern);
+				}
 			}
 		}
 
@@ -3728,16 +3803,18 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		};
 	});
 
-	// Relocated Downtown Perseus Dry Cleaners Exterior Walls
-	addWallSegment(11.8, 4.2, 0.25, DRY_CLEANER_POS.x, 2.1, DRY_CLEANER_POS.z + 3.4); // South Back Wall
-	addWallSegment(0.25, 4.2, 8.2, DRY_CLEANER_POS.x - 5.8, 2.1, DRY_CLEANER_POS.z); // West Wall
-	addWallSegment(0.25, 4.2, 8.2, DRY_CLEANER_POS.x + 5.8, 2.1, DRY_CLEANER_POS.z); // East Wall
+	// Relocated Downtown Perseus Dry Cleaners Roofed Storefront, Striped Awning & Interior Ceiling
+	buildUpgradedDryCleanersShell({
+		rootGroup,
+		addWallSegment,
+		registerShatterable,
+	});
 	// Parking Pad outside Downtown Dry Cleaners
 	const cleanerParking = new THREE.Mesh(
-		new THREE.BoxGeometry(10.0, 0.025, 8.5),
+		new THREE.BoxGeometry(10.0, 0.025, 9.0),
 		asphaltMat,
 	);
-	cleanerParking.position.set(DRY_CLEANER_POS.x - 10.6, 0.005, DRY_CLEANER_POS.z - 1.4);
+	cleanerParking.position.set(DRY_CLEANER_POS.x - 11.8, 0.005, DRY_CLEANER_POS.z - 1.4);
 	cleanerParking.receiveShadow = true;
 	rootGroup.add(cleanerParking);
 
@@ -3937,12 +4014,7 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	chalkTray.position.set(-4.54, 1.24, 0.0);
 	officeGroup.add(chalkboardFrame, chalkboardMesh, chalkTray);
 
-	// Executive Carved Oak Professor's Desk, Brass Drawer Pulls & Swivel Chair
-	const deskWoodMat = new THREE.MeshStandardMaterial({
-		color: 0x3b2316,
-		roughness: 0.48,
-		metalness: 0.08,
-	});
+	// Executive Carved Oak Professor's Desk, Brass Drawer Pulls & Swivel Chair (uses hoisted deskWoodMat)
 	const deskTop = new THREE.Mesh(
 		new THREE.BoxGeometry(2.5, 0.11, 1.32),
 		deskWoodMat,
@@ -4618,154 +4690,42 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 	cleanerGroup.add(cleanerClosedShutter);
 
 	// ============================================================================
-	// 5B. SPACE 6 — DR. PAWN'S MORTGAGED SUBURBAN HOME: 742 RETROCAUSAL TERRACE
+	// 5B. SPACE 6 — DR. PAWN'S MULTI-ROOM CRAFTSMAN HOME: 742 RETROCAUSAL TERRACE
 	// ============================================================================
-	const pawnHouseGroup = new THREE.Group();
-	pawnHouseGroup.position.set(PAWN_HOUSE_POS.x, 0, PAWN_HOUSE_POS.z);
-	rootGroup.add(pawnHouseGroup);
-	registerShatterable(pawnHouseGroup);
-
-	// Private Concrete Driveway connecting to Perseus Blvd (local X = +7.5, Z = -4.2)
-	const houseDriveway = new THREE.Mesh(
-		new THREE.BoxGeometry(5.4, 0.025, 11.5),
-		sidewalkMat,
-	);
-	houseDriveway.position.set(7.5, 0.006, -4.2);
-	houseDriveway.receiveShadow = true;
-	pawnHouseGroup.add(houseDriveway);
-
-	// Warm Hardwood Floor & Persian Rug inside Dr. Pawn's Residence
-	const houseFloor = new THREE.Mesh(
-		new THREE.BoxGeometry(11.2, 0.03, 9.6),
+	const {
+		houseBoardCanvas,
+		houseBoardTex,
+		spareShirtHangerMesh: spareShirtHangerGroup,
+	} = buildDrPawnMultiRoomHome({
+		rootGroup,
 		floorMat,
-	);
-	houseFloor.position.set(0, 0.012, 0);
-	houseFloor.receiveShadow = true;
-	pawnHouseGroup.add(houseFloor);
-
-	const houseRug = new THREE.Mesh(
-		new THREE.BoxGeometry(5.4, 0.025, 4.2),
-		new THREE.MeshStandardMaterial({ map: persianRugTex, roughness: 0.88 }),
-	);
-	houseRug.position.set(1.2, 0.03, 0.4);
-	pawnHouseGroup.add(houseRug);
-
-	const houseBrickMat = new THREE.MeshStandardMaterial({
-		color: 0x7f1d1d,
-		roughness: 0.82,
+		sidewalkMat,
+		deskWoodMat,
+		wainscotMat,
+		brassMat,
+		persianRugTex,
+		createShirtGeometry: createTailoredShirtTorsoGeometry,
+		registerShatterable,
 	});
-	const hSouthWall = new THREE.Mesh(
-		new THREE.BoxGeometry(11.2, 4.0, 0.35),
-		houseBrickMat,
-	);
-	hSouthWall.position.set(0, 2.0, 4.8);
-	const hWestWall = new THREE.Mesh(
-		new THREE.BoxGeometry(0.35, 4.0, 9.6),
-		houseBrickMat,
-	);
-	hWestWall.position.set(-5.5, 2.0, 0);
-	const hEastWall = new THREE.Mesh(
-		new THREE.BoxGeometry(0.35, 4.0, 9.6),
-		houseBrickMat,
-	);
-	hEastWall.position.set(5.5, 2.0, 0);
-	const hNorthLeft = new THREE.Mesh(
-		new THREE.BoxGeometry(3.8, 4.0, 0.35),
-		houseBrickMat,
-	);
-	hNorthLeft.position.set(-3.6, 2.0, -4.8);
-	const hNorthRight = new THREE.Mesh(
-		new THREE.BoxGeometry(3.8, 4.0, 0.35),
-		houseBrickMat,
-	);
-	hNorthRight.position.set(3.6, 2.0, -4.8);
-	pawnHouseGroup.add(hSouthWall, hWestWall, hEastWall, hNorthLeft, hNorthRight);
-
-	// Oak Wardrobe Closet inside Bedroom Corner
-	const wardrobeGroup = new THREE.Group();
-	wardrobeGroup.position.set(-3.6, 0, 2.8);
-	wardrobeGroup.userData = {
-		uniInteract: "HOME_WARDROBE",
-		interactX: PAWN_HOUSE_POS.x - 2.6,
-		interactZ: PAWN_HOUSE_POS.z + 1.2,
-		interactLabel: "Open Home Wardrobe (Put on Clean Spare Dress Shirt)",
-	};
-	const wardrobeCabinet = new THREE.Mesh(
-		new THREE.BoxGeometry(1.75, 2.35, 0.85),
-		deskWoodMat,
-	);
-	wardrobeCabinet.position.y = 1.175;
-	wardrobeCabinet.castShadow = true;
-	wardrobeCabinet.userData = wardrobeGroup.userData;
-	wardrobeGroup.add(wardrobeCabinet);
-
-	const spareShirtHangerGroup = new THREE.Group();
-	spareShirtHangerGroup.position.set(0, 0.95, 0.46);
-	const spareShirtBody = new THREE.Mesh(
-		createTailoredShirtTorsoGeometry(),
-		new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 }),
-	);
-	spareShirtBody.scale.set(0.95, 0.95, 0.55);
-	spareShirtHangerGroup.add(spareShirtBody);
-	wardrobeGroup.add(spareShirtHangerGroup);
-	pawnHouseGroup.add(wardrobeGroup);
-
-	// Dr. Pawn's Bed for Resting & Advancing to Next Morning
-	const bedGroup = new THREE.Group();
-	bedGroup.position.set(3.2, 0, 2.4);
-	bedGroup.userData = {
-		uniInteract: "HOME_BED",
-		interactX: PAWN_HOUSE_POS.x + 2.6,
-		interactZ: PAWN_HOUSE_POS.z + 0.2,
-		interactLabel: "Sleep in Bed Until 08:30 Next Morning",
-	};
-	const bedFrame = new THREE.Mesh(
-		new THREE.BoxGeometry(2.1, 0.42, 2.4),
-		deskWoodMat,
-	);
-	bedFrame.position.y = 0.21;
-	bedFrame.userData = bedGroup.userData;
-	const mattress = new THREE.Mesh(
-		new THREE.BoxGeometry(1.95, 0.26, 2.2),
-		new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 }),
-	);
-	mattress.position.y = 0.52;
-	mattress.userData = bedGroup.userData;
-	const pillow = new THREE.Mesh(
-		new THREE.BoxGeometry(1.5, 0.14, 0.45),
-		new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }),
-	);
-	pillow.position.set(0, 0.7, 0.75);
-	bedGroup.add(bedFrame, mattress, pillow);
-	pawnHouseGroup.add(bedGroup);
-
-	const houseBoardCanvas = document.createElement("canvas");
-	houseBoardCanvas.width = 1024;
-	houseBoardCanvas.height = 512;
-	const houseBoardTex = new THREE.CanvasTexture(houseBoardCanvas);
-	houseBoardTex.colorSpace = THREE.SRGBColorSpace;
-	const houseBoardMesh = new THREE.Mesh(
-		new THREE.PlaneGeometry(4.2, 1.85),
-		new THREE.MeshBasicMaterial({ map: houseBoardTex }),
-	);
-	houseBoardMesh.position.set(0, 2.4, 4.55);
-	houseBoardMesh.rotation.y = Math.PI;
-	pawnHouseGroup.add(houseBoardMesh);
-
-	const houseLight = new THREE.PointLight(0xfde68a, 3.8, 18);
-	houseLight.position.set(0, 3.6, 0);
-	pawnHouseGroup.add(houseLight);
 
 	// ============================================================================
-	// 6. RAIN PARTICLES ACROSS THE OPEN WORLD & COFFEE SPLASH IN CAFETERIA
+	// 6. RAIN PARTICLES ACROSS THE OPEN WORLD (OCCLUDED BY ROOFS!) & COFFEE SPLASH
 	// ============================================================================
 	const rainCount = 850;
 	const rainPositions = new Float32Array(rainCount * 3);
 	const rainVelocities = new Float32Array(rainCount);
 	for (let i = 0; i < rainCount; i++) {
-		rainPositions[i * 3 + 0] = (Math.random() - 0.5) * 48;
-		rainPositions[i * 3 + 1] = 1.0 + Math.random() * 12.0;
-		rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 48;
+		let rx = (Math.random() - 0.5) * 48;
+		let rz = (Math.random() - 0.5) * 48;
+		let underRoof = isPointUnderRoof(rx, rz, 0.9);
+		for (let tries = 0; tries < 8 && underRoof; tries++) {
+			rx = (Math.random() - 0.5) * 56;
+			rz = (Math.random() - 0.5) * 56;
+			underRoof = isPointUnderRoof(rx, rz, 0.9);
+		}
+		rainPositions[i * 3 + 0] = rx;
+		rainPositions[i * 3 + 1] = underRoof ? 26.0 : 1.0 + Math.random() * 12.0;
+		rainPositions[i * 3 + 2] = rz;
 		rainVelocities[i] = 9.5 + Math.random() * 5.5;
 	}
 	const rainGeo = new THREE.BufferGeometry();
@@ -4774,9 +4734,9 @@ export function createUniversityOfficeRig(): UniversityOfficeRig {
 		rainGeo,
 		new THREE.PointsMaterial({
 			color: 0x93c5fd,
-			size: 0.07,
+			size: 0.075,
 			transparent: true,
-			opacity: 0.6,
+			opacity: 0.58,
 		}),
 	);
 	rootGroup.add(rainPoints);
@@ -5416,7 +5376,7 @@ export function updateUniversityOfficeScene(
 		}
 	}
 
-	// 2. Rain across the Open World (follows Dr. Pawn; freezes in mid-air when Reality Shatter begins!)
+	// 2. Rain across the Open World (strictly blocked outside roofed buildings; freezes on Reality Shatter!)
 	if (!isShattering) {
 		const posAttr = rig.rainPoints.geometry.attributes
 			.position as THREE.BufferAttribute;
@@ -5424,14 +5384,28 @@ export function updateUniversityOfficeScene(
 			let rx = posAttr.getX(i);
 			let ry = posAttr.getY(i) - rig.rainVelocities[i] * rawDelta;
 			let rz = posAttr.getZ(i);
-			if (
+			const invalidSpot =
 				ry < 0.1 ||
-				Math.abs(rx - state.playerWorldX) > 26 ||
-				Math.abs(rz - state.playerWorldZ) > 26
-			) {
-				ry = 9.0 + Math.random() * 4.5;
-				rx = state.playerWorldX + (Math.random() - 0.5) * 48;
-				rz = state.playerWorldZ + (Math.random() - 0.5) * 48;
+				Math.abs(rx - state.playerWorldX) > 28 ||
+				Math.abs(rz - state.playerWorldZ) > 28 ||
+				isPointUnderRoof(rx, rz, 0.9);
+			if (invalidSpot) {
+				let foundOutdoor = false;
+				for (let attempt = 0; attempt < 8; attempt++) {
+					const candX = state.playerWorldX + (Math.random() - 0.5) * 56;
+					const candZ = state.playerWorldZ + (Math.random() - 0.5) * 56;
+					if (!isPointUnderRoof(candX, candZ, 0.9)) {
+						rx = candX;
+						rz = candZ;
+						ry = 9.0 + Math.random() * 5.5;
+						foundOutdoor = true;
+						break;
+					}
+				}
+				if (!foundOutdoor) {
+					// Park invisibly high above camera if sampling failed to escape a wide roof
+					ry = 28.0;
+				}
 			}
 			posAttr.setXYZ(i, rx, ry, rz);
 		}

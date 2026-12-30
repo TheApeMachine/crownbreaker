@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { soundEngine } from "../audio/soundEngine";
 import {
+	APE_MACHINE_INTRO_DURATION_SEC,
 	buildApeMachineIntroScene,
 	updateApeMachineIntro,
 } from "../three/apeMachineIntroBuilder";
@@ -12,7 +13,7 @@ interface StudioIntroOverlayProps {
 	onComplete: () => void;
 }
 
-const INTRO_DURATION_SEC = 4.6;
+const INTRO_DURATION_SEC = APE_MACHINE_INTRO_DURATION_SEC;
 
 export const StudioIntroOverlay: React.FC<StudioIntroOverlayProps> = ({
 	onComplete,
@@ -50,11 +51,11 @@ export const StudioIntroOverlay: React.FC<StudioIntroOverlayProps> = ({
 
 		const wordmarkTimer = window.setTimeout(
 			() => setWordmarkVisible(true),
-			1400,
+			2680,
 		);
 		const fadeTimer = window.setTimeout(
 			() => setFadeOut(true),
-			(INTRO_DURATION_SEC - 0.65) * 1000,
+			(INTRO_DURATION_SEC - 0.75) * 1000,
 		);
 
 		let renderer: THREE.WebGLRenderer | null = null;
@@ -173,8 +174,8 @@ export const StudioIntroOverlay: React.FC<StudioIntroOverlayProps> = ({
 			afterDraw(animate);
 		};
 
-		// Render hero pose immediately so first paint shows the 3D monolith right away
-		updateApeMachineIntro(rig, camera, 1.35);
+		// Render opening cinematic frame immediately
+		updateApeMachineIntro(rig, camera, 0.08);
 		renderer.render(scene, camera);
 		afterDraw(animate);
 
@@ -219,23 +220,27 @@ export const StudioIntroOverlay: React.FC<StudioIntroOverlayProps> = ({
 
 			{/* Studio Wordmark Lockup revealed once the 3D monolith locks into place */}
 			<div
-				className={`relative z-10 mb-14 flex flex-col items-center gap-2 transition-all duration-700 ${
+				className={`relative z-10 mb-7 flex flex-col items-center gap-1.5 transition-all duration-700 ${
 					wordmarkVisible
 						? "opacity-100 translate-y-0"
-						: "opacity-0 translate-y-3"
+						: "opacity-0 translate-y-4"
 				}`}
 			>
-				<div className="font-mono text-[11px] uppercase tracking-[0.45em] text-zinc-400">
+				<div className="font-mono text-[11px] uppercase tracking-[0.48em] text-zinc-400">
 					A Production By
 				</div>
-				<h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-[0.32em] text-white uppercase">
+				<h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-[0.34em] text-white uppercase">
 					The Ape Machine
 				</h1>
-				<div className="w-24 h-px bg-zinc-700 mt-1" />
+				<div
+					className={`h-px bg-gradient-to-r from-transparent via-amber-300/80 to-transparent mt-1 transition-all duration-1000 ${
+						wordmarkVisible ? "w-44 opacity-100" : "w-0 opacity-0"
+					}`}
+				/>
 			</div>
 
 			{/* Subtle skip cue in bottom corner */}
-			<div className="relative z-10 mb-5 text-[11px] font-mono tracking-[0.2em] uppercase text-zinc-600">
+			<div className="relative z-10 mb-4 text-[11px] font-mono tracking-[0.2em] uppercase text-zinc-600">
 				Click or press Space to skip
 			</div>
 		</div>
