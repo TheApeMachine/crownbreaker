@@ -1,4 +1,3 @@
-// @ts-nocheck — showcase/demo handlers extracted from App; simRef is loosely typed
 import {
 	type Dispatch,
 	type MutableRefObject,
@@ -47,6 +46,7 @@ import {
 import { triggerPocketWatchReaction } from "../three/pocketWatchBuilder";
 import { syncRealmEntities3D } from "../three/realmBuilder";
 import type { CameraPreset } from "../types/appCamera";
+import type { AppSimState } from "../types/appSim";
 import type {
 	AcademicColloquiumState,
 	BattleLogEntry,
@@ -63,9 +63,7 @@ import type {
 } from "../types/game";
 
 export type UseShowcaseActionsParams = {
-	// App owns the full mutable sim; handlers only need property access.
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	simRef: MutableRefObject<any>;
+	simRef: MutableRefObject<AppSimState>;
 	watchShowcaseStep: number;
 	setAutoPlayDemo: Dispatch<SetStateAction<boolean>>;
 	setMultiverseModalOpen: Dispatch<SetStateAction<boolean>>;

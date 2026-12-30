@@ -834,6 +834,7 @@ export interface FighterRuntime {
 	hitFlashTimerMs: number;
 	// 4D Combat Mechanics: W-Axis Phase Shift, Temporal Echo Clone, Blade Clash Lock & Bell Entanglement
 	wPhaseOffset: number; // 0 = Prime plane, +1 = Ana Phase, -1 = Kata Phase
+	lastWPhaseDir?: 1 | -1;
 	wPhaseTimerMs: number;
 	wPhaseCooldownMs: number;
 	temporalEchoTimerMs: number;

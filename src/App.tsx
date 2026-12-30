@@ -52,11 +52,6 @@ import type {
 	UnseenThreatVector,
 } from "./types/game";
 
-// Pre-allocated math helpers at module scope (Zero GC in render loop)
-const _vec3A = new THREE.Vector3();
-const _camTargetPos = new THREE.Vector3();
-const _camLookTarget = new THREE.Vector3();
-
 export default function App() {
 	const canvasMountRef = useRef<HTMLDivElement | null>(null);
 
@@ -130,7 +125,7 @@ export default function App() {
 	);
 
 	const [selectedPiece, setSelectedPiece] = useState<ChessPiece | null>(null);
-	const [hoveredCaptureMove, _setHoveredCaptureMove] =
+	const [hoveredCaptureMove, setHoveredCaptureMove] =
 		useState<MoveOption | null>(null);
 	const [battleLogs, setBattleLogs] = useState<BattleLogEntry[]>([
 		{
@@ -486,6 +481,8 @@ export default function App() {
 		setNearbyPortal,
 		setNearbyPortalEval,
 		setRealmStatusBanner,
+		setHoveredCaptureMove,
+		setDemoDirectorStage,
 	});
 
 	const {
@@ -684,6 +681,17 @@ export default function App() {
 		setRealmStatusBanner,
 		setCombatCameraMode,
 		setCallouts,
+		setHoveredCaptureMove,
+		setDockCollapsed,
+		setMultiverseModalOpen,
+		setFreeMouseLook,
+		setUniFirstPerson,
+		setAutoPlayDemo,
+		handleCloseTransitModal,
+		handleSelectCameraPreset,
+		handleTriggerConvergence,
+		rebuildSceneRigsForTimeline,
+		syncActiveBranchFromSim,
 		handleJoinOrLeaveCafeteriaQueue,
 		handleDropOffShirtAtCleaner,
 		handlePickUpCleanedShirt,

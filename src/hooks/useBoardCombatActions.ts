@@ -1,4 +1,3 @@
-// @ts-nocheck — board/combat/realm handlers extracted from App; simRef is loosely typed
 import {
 	type Dispatch,
 	type MutableRefObject,
@@ -9,12 +8,15 @@ import * as THREE from "three";
 import { soundEngine } from "../audio/soundEngine";
 import { ARCHETYPES } from "../data/archetypes";
 import {
+	computeSquareSupportAnalysis,
 	computeUnseen4DThreats,
 	formatSquareName,
+	formatWName,
 	getValidMovesForPiece,
 } from "../engine/chessEngine";
 import { createFighterRuntime } from "../engine/combatEngine";
 import {
+	ensureBranchHydrated,
 	getLethalRememberedSquareCollision,
 	getRememberedSquaresForTimelineView,
 } from "../engine/multiverseEngine";
@@ -26,6 +28,7 @@ import {
 	getPortalsForRealm,
 	type PortalBoardExitEvaluation,
 	REALM_METADATA,
+	REALM_PORTALS,
 } from "../engine/realmEngine";
 import { boardToWorld } from "../three/arenaBuilder";
 import { spawnAuraPillar, spawnShockwave } from "../three/combatAnimator";
@@ -35,6 +38,7 @@ import {
 } from "../three/pieceModels";
 import { syncRealmEntities3D } from "../three/realmBuilder";
 import type { CameraPreset } from "../types/appCamera";
+import type { AppSimState } from "../types/appSim";
 import type {
 	BattleLogEntry,
 	ChessPiece,
@@ -49,7 +53,7 @@ import type {
 } from "../types/game";
 
 export type UseBoardCombatActionsParams = {
-	simRef: MutableRefObject<any>;
+	simRef: MutableRefObject<AppSimState>;
 	setTimelineBranchLabel: Dispatch<SetStateAction<string>>;
 	setCanRewindTimeline: Dispatch<SetStateAction<boolean>>;
 	setTurnNumber: Dispatch<SetStateAction<number>>;
@@ -79,6 +83,8 @@ export type UseBoardCombatActionsParams = {
 		SetStateAction<PortalBoardExitEvaluation | null>
 	>;
 	setRealmStatusBanner: Dispatch<SetStateAction<string | null>>;
+	setHoveredCaptureMove: Dispatch<SetStateAction<MoveOption | null>>;
+	setDemoDirectorStage: Dispatch<SetStateAction<string>>;
 	setCameraPreset?: Dispatch<SetStateAction<CameraPreset>>;
 };
 
@@ -111,6 +117,8 @@ export function useBoardCombatActions({
 	setNearbyPortal,
 	setNearbyPortalEval,
 	setRealmStatusBanner,
+	setHoveredCaptureMove,
+	setDemoDirectorStage,
 }: UseBoardCombatActionsParams) {
 	const handleChronoRewind = useCallback(() => {
 		const sim = simRef.current;

@@ -1,4 +1,3 @@
-// @ts-nocheck — WebGL bootstrap/rAF loop extracted from App; simRef is loosely typed
 import confetti from "canvas-confetti";
 import {
 	type Dispatch,
@@ -16,6 +15,7 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import {
 	clearPendingUniInteract,
+	DAY_NAMES_LIST,
 	formatSimClock,
 	noteArrivedRoom,
 	queuePendingUniInteract,
@@ -49,6 +49,13 @@ import {
 	updateFighterAI,
 } from "../engine/combatEngine";
 import {
+	ensureBranchHydrated,
+	recordCausalAssassination,
+	rewindCausalAssassination,
+	switchActiveTimeline,
+	transitionTravelerToTimeline,
+} from "../engine/multiverseEngine";
+import {
 	BOARD_GATEWAYS,
 	evaluateCrucibleHazards,
 	evaluatePortalBoardExit,
@@ -77,6 +84,7 @@ import {
 } from "../three/combatAnimator";
 import { getWarriorEyeHeightWorld } from "../three/combatEyeHeight";
 import {
+	type ArticulatedPieceRig,
 	createArticulatedPiece,
 	setPieceProfessorMode,
 } from "../three/pieceModels";
@@ -98,23 +106,33 @@ import {
 	updateUniversityOfficeScene,
 } from "../three/universityOfficeBuilder";
 import type { CameraPreset } from "../types/appCamera";
+import type { AppSimState } from "../types/appSim";
 import type {
 	AcademicColloquiumState,
 	BattleLogEntry,
+	BoardCoord,
 	CausalCollapseResolution,
 	ChessPiece,
 	CombatCallout,
 	Faction,
+	FighterAction,
 	FighterRuntime,
 	GamePhase,
+	MoveOption,
 	MultiverseState,
 	RealmId,
 	RealmPortalNode,
+	TimelineBranch,
 } from "../types/game";
+
+// Pre-allocated math helpers at module scope (Zero GC in render loop)
+const _vec3A = new THREE.Vector3();
+const _camTargetPos = new THREE.Vector3();
+const _camLookTarget = new THREE.Vector3();
 
 export type UseWebGLGameLoopParams = {
 	canvasMountRef: MutableRefObject<HTMLDivElement | null>;
-	simRef: MutableRefObject<any>;
+	simRef: MutableRefObject<AppSimState>;
 	addCallout: (c: Omit<CombatCallout, "id" | "createdAt">) => void;
 	executeChessMove: (...args: any[]) => void;
 	executeFighterIntervention: (...args: any[]) => void;
@@ -160,7 +178,17 @@ export type UseWebGLGameLoopParams = {
 	setRealmStatusBanner: Dispatch<SetStateAction<string | null>>;
 	setCombatCameraMode: Dispatch<SetStateAction<"first_person" | "side_arena">>;
 	setCallouts: Dispatch<SetStateAction<CombatCallout[]>>;
-	setDockCollapsed?: Dispatch<SetStateAction<boolean>>;
+	setHoveredCaptureMove: Dispatch<SetStateAction<MoveOption | null>>;
+	setDockCollapsed: Dispatch<SetStateAction<boolean>>;
+	setMultiverseModalOpen: Dispatch<SetStateAction<boolean>>;
+	setFreeMouseLook: Dispatch<SetStateAction<boolean>>;
+	setUniFirstPerson: Dispatch<SetStateAction<boolean>>;
+	setAutoPlayDemo: Dispatch<SetStateAction<boolean>>;
+	handleCloseTransitModal: () => void;
+	handleSelectCameraPreset: (preset: CameraPreset) => void;
+	handleTriggerConvergence: (targetTimelineId?: string) => void;
+	rebuildSceneRigsForTimeline: (branch: TimelineBranch) => void;
+	syncActiveBranchFromSim: () => void;
 	// academic handlers referenced from pointer/key paths
 	handleJoinOrLeaveCafeteriaQueue: () => void;
 	handleDropOffShirtAtCleaner: (...args: any[]) => void;
@@ -220,6 +248,17 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		setNearbyPortalEval,
 		setRealmStatusBanner,
 		setCombatCameraMode,
+		setHoveredCaptureMove,
+		setDockCollapsed,
+		setMultiverseModalOpen,
+		setFreeMouseLook,
+		setUniFirstPerson,
+		setAutoPlayDemo,
+		handleCloseTransitModal,
+		handleSelectCameraPreset,
+		handleTriggerConvergence,
+		rebuildSceneRigsForTimeline,
+		syncActiveBranchFromSim,
 		handleJoinOrLeaveCafeteriaQueue,
 		handleDropOffShirtAtCleaner,
 		handlePickUpCleanedShirt,
@@ -233,6 +272,7 @@ export function useWebGLGameLoop(params: UseWebGLGameLoopParams) {
 		handleKickCoffeeMachine,
 		handleTalkToNpcInRoom,
 		handleSetDrawerTab,
+		handleAttendScheduledMeetingInRoom,
 		handleConcludePublicationAndRestorePieces,
 	} = params;
 

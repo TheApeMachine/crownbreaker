@@ -42,12 +42,13 @@ export function formatReal(n: number): string {
 	return String(rounded);
 }
 
-/** Numbers, rationals, and multiples of π. Returns null when the chalk isn't an expression. */
+/** Numbers, rationals, square roots, and multiples of π. Returns null when the chalk isn't an expression. */
 export function parseRealExpression(raw: string): number | null {
 	const s = raw
 		.trim()
 		.toLowerCase()
 		.replace(/π/g, "pi")
+		.replace(/√(\d+\.?\d*|\.\d+)/g, "sqrt($1)")
 		.replace(/\s+/g, "");
 	if (!s) return null;
 	const num = "(?:\\d+\\.?\\d*|\\.\\d+)";
@@ -57,22 +58,37 @@ export function parseRealExpression(raw: string): number | null {
 		return Number.isFinite(n) ? n : null;
 	}
 	if (/^[+-]?pi$/.test(s)) return s.startsWith("-") ? -Math.PI : Math.PI;
-	let m = s.match(new RegExp(`^([+-])?pi/(${num})$`));
+	let m = s.match(new RegExp(`^([+-])?pi/(${signed})$`));
 	if (m) {
 		const den = Number(m[2]);
 		if (den === 0) return null;
 		return ((m[1] === "-" ? -1 : 1) * Math.PI) / den;
 	}
-	m = s.match(new RegExp(`^(${signed})\\*pi(?:/(${num}))?$`));
+	m = s.match(new RegExp(`^(${signed})\\*?pi(?:/(${signed}))?$`));
 	if (m) {
 		const den = m[2] === undefined ? 1 : Number(m[2]);
 		if (den === 0) return null;
 		return (Number(m[1]) * Math.PI) / den;
 	}
-	m = s.match(new RegExp(`^([+-])?pi\\*(${signed})$`));
+	m = s.match(new RegExp(`^([+-])?pi\\*(${signed})(?:/(${signed}))?$`));
 	if (m) {
 		const sign = m[1] === "-" ? -1 : 1;
-		return sign * Math.PI * Number(m[2]);
+		const den = m[3] === undefined ? 1 : Number(m[3]);
+		if (den === 0) return null;
+		return (sign * Math.PI * Number(m[2])) / den;
+	}
+	m = s.match(new RegExp(`^(${signed})\\*?sqrt\\((${num})\\)(?:/(${signed}))?$`));
+	if (m) {
+		const den = m[3] === undefined ? 1 : Number(m[3]);
+		if (den === 0) return null;
+		return (Number(m[1]) * Math.sqrt(Number(m[2]))) / den;
+	}
+	m = s.match(new RegExp(`^([+-])?sqrt\\((${num})\\)(?:/(${signed}))?$`));
+	if (m) {
+		const sign = m[1] === "-" ? -1 : 1;
+		const den = m[3] === undefined ? 1 : Number(m[3]);
+		if (den === 0) return null;
+		return (sign * Math.sqrt(Number(m[2]))) / den;
 	}
 	m = s.match(new RegExp(`^(${signed})/(${signed})$`));
 	if (m) {

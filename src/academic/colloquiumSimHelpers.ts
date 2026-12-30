@@ -22,9 +22,9 @@ export const DAY_NAMES_LIST = [
 ] as const;
 
 export function formatSimClock(minuteOfDay: number): string {
-	const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.floor(minuteOfDay)));
-	const hh = Math.floor(clamped / 60);
-	const mm = clamped % 60;
+	const wrapped = ((Math.floor(minuteOfDay) % 1440) + 1440) % 1440;
+	const hh = Math.floor(wrapped / 60);
+	const mm = wrapped % 60;
 	return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
@@ -67,9 +67,9 @@ export function recordLegalDebt(
 				account: "PERSONAL",
 				dayLabel: DAY_NAMES_LIST[col.dayIndex % 5] || "Monday",
 				timeLabel: formatSimClock(col.timeOfDayMinutes),
-				description: `${description} [UNPAID — accrued to Vance & Assoc. debt]`,
+				description: `${description} [UNPAID — $${charge.toFixed(2)} accrued to Vance & Assoc. debt]`,
 				category: "LEGAL_FEES",
-				amount: -charge,
+				amount: 0,
 				runningBalance: col.checkingBalance,
 			},
 		];
@@ -86,9 +86,11 @@ export function recordDepartmentalTransaction(
 	category: FinancialLedgerCategory,
 	amount: number,
 ) {
+	const prev = col.departmentalBudget;
 	col.departmentalBudget = Number(
 		Math.max(0, col.departmentalBudget + amount).toFixed(2),
 	);
+	const appliedAmount = Number((col.departmentalBudget - prev).toFixed(2));
 	col.departmentalLedger = [
 		...col.departmentalLedger,
 		{
@@ -98,7 +100,7 @@ export function recordDepartmentalTransaction(
 			timeLabel: formatSimClock(col.timeOfDayMinutes),
 			description,
 			category,
-			amount,
+			amount: appliedAmount,
 			runningBalance: col.departmentalBudget,
 		},
 	];
@@ -280,6 +282,11 @@ export function tryResolveAnniversaryCollapse(
 			col.domesticArcStage !== "ANNIVERSARY_WALK") ||
 		col.homeAccess !== "OWNED"
 	) {
+		return false;
+	}
+	// Walking home during the daytime (e.g., 10:15 AM for a spare shirt) should not
+	// prematurely trigger the missed-anniversary evening collapse.
+	if (opts.arrivedAtHouse && col.timeOfDayMinutes < 17 * 60 + 15) {
 		return false;
 	}
 

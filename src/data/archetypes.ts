@@ -119,7 +119,7 @@ export const ARCHETYPES: Record<PieceType, ArchetypeSpec> = {
 			meterGain: 10,
 		},
 		heavy: {
-			name: "Twin LanceSpiral",
+			name: "Twin Lance Spiral",
 			damage: 22,
 			chipDamage: 5,
 			startupMs: 210,
@@ -343,7 +343,7 @@ export const ARCHETYPES: Record<PieceType, ArchetypeSpec> = {
 			},
 			{
 				id: "r_tectonic_anvil",
-				name: "Triple Citadel Anvil",
+				name: "Double Citadel Anvil",
 				sequence: ["H", "H"],
 				finisherMultiplier: 1.85,
 				effect: "guard_crush",
